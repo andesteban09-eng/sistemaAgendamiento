@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 use App\Models\User;
 use App\Services\Profile\ProfileService;
@@ -305,4 +305,3 @@ test('non patient roles cannot create patient profiles', function (string $role)
     'administrador',
     'auxiliar',
 ]);
-

@@ -289,4 +289,3 @@ it('revokes persisted sessions through the administrative endpoint', function ()
         'id' => 'auxiliary-session',
     ]);
 });
-
