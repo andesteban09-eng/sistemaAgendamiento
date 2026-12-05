@@ -12,12 +12,15 @@
 ![Livewire](https://img.shields.io/badge/Livewire-Volt-FB70A9)
 ![Bootstrap 5](https://img.shields.io/badge/Bootstrap-5-7952B3?logo=bootstrap&logoColor=white)
 ![API REST](https://img.shields.io/badge/API-REST%20v1-087E98)
-![Pruebas](https://img.shields.io/badge/Pruebas-358%20aprobadas-22863A)
+![Pruebas](https://img.shields.io/badge/Pruebas-404%20aprobadas-22863A)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![Estado](https://img.shields.io/badge/Estado-En%20desarrollo-087E98)
 
-**Estado:** consolidación funcional, API REST v1, automatización operativa y preparación de la demostración académica.
+**Estado:** consolidación funcional, API REST v1, automatización operativa, infraestructura Docker y preparación de la demostración académica.
 
 **Último hito de desarrollo:** consolidación de servicios de negocio, control de concurrencia en Oracle, gestión de estados operativos, revocación de credenciales, API REST v1, tareas programadas, notificaciones y registro autónomo del perfil del paciente (4 de diciembre de 2026).
+
+**Hito del 5 de diciembre de 2026:** renovación del portal público, integración de PHP-FPM y Nginx en Docker, conexión OCI8 desde Linux a Oracle, worker y scheduler independientes, notificaciones de agendamiento y reprogramación y acceso HTTPS temporal mediante Cloudflare Tunnel.
 
 **Versión objetivo:** SIGAC 1.0 — diciembre de 2026; todavía no corresponde a una versión liberada para producción.
 
@@ -34,6 +37,7 @@
 - [Modelo de datos](#modelo-de-datos)
 - [Tecnologías](#tecnologías)
 - [Instalación local](#instalación-local)
+- [Ejecución con Docker](#ejecución-con-docker)
 - [Pruebas y calidad](#pruebas-y-calidad)
 - [Estado y hoja de ruta](#estado-y-hoja-de-ruta)
 - [Documentación y autoría](#documentación-y-autoría)
@@ -78,6 +82,7 @@ El registro público crea una cuenta de paciente. Después de verificar su corre
 ### Experiencia de usuario
 
 - Identidad visual institucional y sistema de diseño basado en variables CSS.
+- Portal público renovado con carrusel principal, accesos rápidos, catálogo visual de servicios e imágenes WebP.
 - Componentes Blade reutilizables para tarjetas, métricas, estados, alertas, módulos y encabezados de página.
 - Layouts y recursos compartidos; separación de estilos por responsabilidad.
 - Interfaces compactas y responsive para los cuatro roles, incluyendo autenticación y perfil.
@@ -195,6 +200,11 @@ El flujo principal utiliza los estados `Pendiente`, `Confirmada`, `Realizada`, `
 - Ambos comandos se programan cada minuto con protección frente a ejecuciones solapadas.
 - Las cancelaciones derivadas de cierres generan trabajos de notificación en la cola `notificaciones`, persistidos en la misma transacción de base de datos que el cambio de estado.
 - El trabajador procesa el correo de forma asíncrona, con reintentos ante fallos. La entrega SMTP no ofrece una garantía de envío exactamente una vez.
+- El agendamiento genera dos trabajos independientes: uno para el paciente y otro para el profesional asignado. Los mensajes incluyen referencia, servicio, fecha, hora y sede.
+- La reprogramación con el mismo profesional genera dos trabajos; si cambia el profesional, genera tres: paciente, profesional anterior y nuevo profesional. El profesional anterior recibe un aviso de retirada sin conocer la nueva programación.
+- El paciente recibe la programación anterior y nueva, así como el número de reprogramaciones realizadas y disponibles. Editar únicamente observaciones no genera estos avisos.
+- Los trabajos de agendamiento y reprogramación se persisten en la misma transacción que la cita, mediante la cola de base de datos en la misma conexión. Un fallo al registrar los trabajos revierte la operación; un fallo SMTP posterior no revierte la cita.
+- Los trabajos comprueban la vigencia de la asignación y las condiciones del destinatario antes de enviar. Las retiradas se evalúan de forma diferenciada para no descartar indiscriminadamente los avisos de profesionales anteriores. No se elimina por completo la posibilidad de cambios concurrentes durante el envío.
 
 ## Arquitectura y organización
 
@@ -297,6 +307,10 @@ La edición reutiliza los componentes Blade, los layouts y los estilos del siste
 | `AuthenticationService` | Autenticación y emisión de tokens API. |
 | `AccountSecurityService`, `CredentialRevocationService`, `PasswordSecurityService` | Estado de cuentas, revocación de credenciales y flujos de contraseña. |
 | `EnviarNotificacionCitaCancelada` | Trabajo asíncrono de correo de cancelación. |
+| `EnviarNotificacionCitaAgendada` | Trabajos independientes de confirmación de reserva para paciente y profesional. |
+| `EnviarNotificacionCitaReprogramada` | Avisos de cambio de programación, nueva asignación y retirada de agenda. |
+
+La lógica de notificaciones se integra en los servicios de aplicación y puede reutilizarse desde futuros controladores de la API sin duplicar las reglas en Flutter. Los trabajos actuales dependen de los modelos de SIGAC; no constituyen todavía un paquete independiente.
 
 ### Sistema de diseño
 
@@ -307,7 +321,9 @@ La edición reutiliza los componentes Blade, los layouts y los estilos del siste
 | `formularios.css` | Formularios, campos y selección de horarios. |
 | `tablas.css` | Tablas, filtros, acciones y paginación. |
 | `dashboard.css` | Encabezados y elementos específicos de los paneles, incluido el calendario. |
-| `auth-layout.css`, `menu-compacto.css`, `profile.css`, `footer.css` | Estilos específicos de autenticación, navegación, perfil y pie de página. |
+| `auth-layout.css`, `profile.css` | Estilos específicos de autenticación y perfil. |
+| `portal.css` | Componentes compartidos del portal público, navegación y pie de página. |
+| `inicio.css` | Carrusel, accesos y servicios del portal de inicio. |
 
 El encabezado privado se centraliza en `resources/views/partials/dashboard-header.blade.php`, reutilizado por los parciales de los diferentes layouts. Los componentes de negocio y presentación se mantienen dentro de una misma aplicación; no se atribuye al proyecto una arquitectura de microservicios ni una infraestructura distribuida. La API REST v1 comparte la lógica y persistencia de la aplicación monolítica.
 
@@ -364,7 +380,9 @@ El script `database/sistemaagendamiento.sql` y las migraciones deben revisarse c
 | Dependencias y recursos | Composer, npm, Vite |
 | Pruebas | Pest, PHPUnit, herramientas de testing de Laravel y SQLite en memoria |
 | Versionamiento | Git y GitHub |
-| Entorno local | Laragon / Windows, Apache y servidor de desarrollo de Laravel |
+| Entorno local tradicional | Laragon / Windows, Apache y servidor de desarrollo de Laravel |
+| Infraestructura contenerizada | Docker Compose, PHP-FPM 8.5, Nginx, Linux y Oracle Instant Client |
+| Acceso externo de demostración | Cloudflare Quick Tunnel y HTTPS |
 
 Las versiones exactas de las dependencias se encuentran en los manifiestos y archivos de bloqueo del repositorio.
 
@@ -468,18 +486,110 @@ php artisan serve
 
 Abrir la URL indicada por Artisan (habitualmente `http://127.0.0.1:8000`). También es posible utilizar Laragon, configurando el directorio público de Laravel como raíz web.
 
+## Ejecución con Docker
+
+La infraestructura conserva una arquitectura monolítica de aplicación con procesos independientes. Docker Compose coordina cuatro contenedores; Oracle XE 21c permanece en el host Windows y Cloudflare se ejecuta fuera de Docker. No se trata de microservicios.
+
+```mermaid
+flowchart TD
+    U[Usuarios y clientes API] --> CF[Cloudflare Tunnel HTTPS]
+    CF --> H[Host Windows puerto 8082]
+    subgraph D[Docker Compose]
+        N[Nginx] -->|FastCGI 9000| A[Laravel PHP-FPM]
+        W[Worker de notificaciones]
+        S[Scheduler]
+    end
+    H --> N
+    A --> O[(Oracle XE 21c en el host)]
+    W --> O
+    S --> O
+    W --> M[Transporte SMTP]
+```
+
+| Servicio | Responsabilidad |
+|---|---|
+| `app` | Laravel, PHP-FPM y OCI8; ejecución de solicitudes web y API. |
+| `nginx` | Recursos estáticos y envío de solicitudes PHP a `app:9000`; puerto publicado únicamente en `127.0.0.1:8082`. |
+| `worker` | Procesamiento de la cola `notificaciones`, tres intentos, timeout de 30 segundos y reciclaje periódico. |
+| `scheduler` | Ejecución de tareas programadas de inasistencias y desactivaciones. |
+
+Los tres procesos Laravel comparten la imagen de aplicación, la configuración de entorno y un volumen de almacenamiento. Las sesiones, caché y cola utilizan Oracle en el entorno validado. Los servicios emplean una red bridge y política de reinicio `unless-stopped`. El worker y scheduler se habilitan mediante el perfil `background`.
+
+### Construcción de imágenes
+
+Requisitos: Docker Desktop con contenedores Linux, Oracle XE accesible desde Docker y archivos Oracle Instant Client Basic y SDK para Linux x86-64 compatibles con la extensión OCI8. Obtener los archivos de Oracle conforme a sus condiciones de licencia y ubicarlos como `docker/php/oracle/instantclient-basic.zip` y `docker/php/oracle/instantclient-sdk.zip`. No se incluyen en Git.
+
+Desde la raíz del repositorio, en PowerShell:
+
+```powershell
+docker build -f docker/php/Dockerfile -t sigac-php:local .
+if ($LASTEXITCODE -ne 0) { throw 'Fallo imagen base' }
+docker build --target application -f docker/app/Dockerfile -t sigac-app:local .
+if ($LASTEXITCODE -ne 0) { throw 'Fallo imagen de aplicacion' }
+docker build --target web -f docker/app/Dockerfile -t sigac-nginx:local .
+if ($LASTEXITCODE -ne 0) { throw 'Fallo imagen web' }
+```
+
+La imagen base incorpora OCI8; la construcción multietapa compila los recursos frontend con Node y Vite, instala dependencias PHP sin paquetes de desarrollo y copia los recursos públicos a Nginx. La configuración de Livewire se conserva en el repositorio, sin depender de modificaciones locales en `vendor`.
+
+### Configuración y arranque
+
+Preparar `.env.docker` de forma privada a partir de la configuración del proyecto, sin sobrescribir `.env`. Debe incluir una clave de aplicación válida, credenciales Oracle, configuración OTP y transporte de correo. Para una instalación nueva, generar una clave propia; para continuar una instalación existente, preservar su clave de forma segura. Ejemplo parcial del entorno local validado:
+
+```dotenv
+APP_ENV=local
+APP_DEBUG=false
+APP_URL=http://127.0.0.1:8082
+DB_CONNECTION=oracle
+DB_HOST=host.docker.internal
+DB_PORT=1521
+DB_DATABASE=XE
+DB_SERVICE_NAME=XE
+SESSION_DRIVER=database
+SESSION_CONNECTION=oracle
+SESSION_ENCRYPT=true
+SESSION_COOKIE=sigac_docker_session
+SESSION_SECURE_COOKIE=false
+SESSION_HTTP_ONLY=true
+SESSION_SAME_SITE=lax
+CACHE_STORE=database
+QUEUE_CONNECTION=database
+DB_QUEUE_CONNECTION=oracle
+```
+
+Adaptar el servicio Oracle al esquema disponible y verificar previamente las tablas requeridas. No ejecutar migraciones destructivas ni iniciar trabajadores duplicados en Windows contra la misma cola. Mantener Oracle activo en el host.
+
+```powershell
+docker compose config --quiet
+if ($LASTEXITCODE -ne 0) { throw 'Configuracion invalida' }
+docker compose --profile background up -d
+docker compose --profile background ps
+curl.exe -i http://127.0.0.1:8082/up
+curl.exe -i http://127.0.0.1:8082/api/v1/health
+docker compose exec worker php artisan queue:failed
+docker compose logs --tail 50 worker scheduler
+```
+
+Para actualizar el código, reconstruir las imágenes de aplicación y web, comprobar el éxito de ambas construcciones y ejecutar `docker compose --profile background up -d --force-recreate`. No es necesario reconstruir la imagen base salvo cambios en sus dependencias. Para detener los cuatro servicios, utilizar `docker compose --profile background stop`.
+
+### Acceso HTTPS de demostración
+
+Con `cloudflared` instalado en el host, iniciar un túnel temporal hacia `http://127.0.0.1:8082`. Configurar `APP_URL` con la dirección HTTPS asignada y `SESSION_SECURE_COOKIE=true` en `.env.docker`; recrear los procesos Laravel y reiniciar Nginx. Realizar la autenticación mediante HTTPS.
+
+La configuración actual de proxies reconoce el gateway observado de Docker (`172.18.0.1`) y el encabezado `X-Forwarded-Proto`. Esto corrige la generación de recursos y enlaces HTTPS, pero es una decisión temporal dependiente de la red local. No se confía en `X-Forwarded-For` en esta configuración; los límites por IP pueden agrupar visitantes bajo el gateway. Quedan pendientes el aislamiento del proxy, la validación de encabezados falsificados y la identificación fiable del cliente. Utilizar únicamente datos ficticios en la demostración. No publicar la URL temporal como dirección permanente ni presentar este entorno como producción.
+
 ## Pruebas y calidad
 
-El proyecto incorpora pruebas unitarias y de funcionalidad para autenticación, OTP, perfiles, autorización, revocación de credenciales, API REST v1, disponibilidad, agendamiento, estados de sedes y profesionales, inasistencias y notificaciones de cancelación.
+El proyecto incorpora pruebas unitarias y de funcionalidad para autenticación, OTP, perfiles, autorización, revocación de credenciales, API REST v1, disponibilidad, agendamiento, estados de sedes y profesionales, inasistencias y notificaciones de cancelación, agendamiento y reprogramación.
 
-**Última ejecución local confirmada (4 de diciembre de 2026, rama `feature/api-v1`, antes de su integración en `main`):**
+**Última ejecución local reportada (5 de diciembre de 2026, rama `infraestructura/docker`, Windows):**
 
 | Indicador | Resultado |
 |---|---:|
-| Pruebas superadas | 358 de 358 |
-| Aserciones | 1497 |
+| Pruebas superadas | 404 de 404 |
+| Aserciones | 1644 |
 | Fallos | 0 |
-| Duración | 37,78 s |
+| Duración | No consignada para esta ejecución |
 
 ### Pruebas de perfiles, seguridad y API
 
@@ -503,7 +613,7 @@ Estas comprobaciones complementan la suite automatizada; no constituyen una prue
 
 ### Pruebas de automatización
 
-Se verificó el registro de tareas programadas, el procesamiento de inasistencias, los cierres pendientes, la repetición de procesos sin duplicar sus efectos y la recuperación del trabajador de correo ante una indisponibilidad temporal del transporte. La entrega de correos a buzones externos y la estabilidad del proveedor requieren validación adicional.
+Se verificó el registro de tareas programadas, el procesamiento de inasistencias, los cierres pendientes, la repetición de procesos sin duplicar sus efectos y la recuperación del trabajador de correo ante una indisponibilidad temporal del transporte. Se añadieron pruebas de persistencia de trabajos, rollback, destinatarios, vigencia de asignaciones y reprogramación sin cambio de horario. Se comprobó manualmente la entrega de correos reales de agendamiento y reprogramación, incluidos los cambios de profesional y los enlaces HTTPS, en el entorno de demostración. Se verificaron los cuatro contenedores, las tareas programadas y la ausencia de trabajos fallidos durante la validación reportada. La estabilidad prolongada del proveedor, la entrega exactamente una vez y la suite completa dentro de Linux permanecen pendientes.
 
 ### Validación complementaria
 
@@ -546,7 +656,11 @@ Los resultados corresponden a la ejecución local indicada; no equivalen a un po
 - [x] Notificaciones de cancelación mediante cola transaccional y reintentos.
 - [x] API REST v1 con Sanctum, revocación y límites de solicitudes.
 - [x] Creación autónoma del perfil de paciente después de verificar el correo.
-- [x] Regresión local de 358 pruebas y 1497 aserciones.
+- [x] Regresión local de 404 pruebas y 1644 aserciones.
+- [x] Renovación del portal público y consolidación de estilos compartidos.
+- [x] Infraestructura Docker con cuatro servicios y conexión OCI8 a Oracle externo.
+- [x] Notificaciones transaccionales de agendamiento y reprogramación.
+- [x] Validación funcional del acceso HTTPS temporal y entrega de correos en Docker.
 
 Las marcas representan trabajo desarrollado, no una certificación de que todos los escenarios funcionan en producción.
 
@@ -556,7 +670,9 @@ Las marcas representan trabajo desarrollado, no una certificación de que todos 
 - [ ] Validar el flujo completo de registro, OTP, creación de perfil y agendamiento en navegador.
 - [ ] Revisar la navegación del paciente sin perfil y las restricciones de acceso a reservas.
 - [ ] Consolidar la política CORS, comprobar las cabeceras de seguridad y los límites de solicitudes detrás de proxies.
-- [ ] Estabilizar la entrega de correo transaccional a buzones externos.
+- [ ] Consolidar la estabilidad prolongada del correo transaccional y la trazabilidad de entrega.
+- [ ] Ejecutar la suite completa en un entorno Linux aislado de Oracle y de los volúmenes de desarrollo.
+- [ ] Consolidar la configuración de proxies, cookies y límites por IP; revisar la seguridad de las imágenes.
 - [ ] Completar pruebas integrales de roles, sesiones, múltiples navegadores y pestañas.
 - [ ] Completar manuales, evidencias académicas y procedimientos reproducibles de instalación.
 - [ ] Preparar el entorno de demostración del 7 de diciembre con datos ficticios y configuración segura.
@@ -565,7 +681,9 @@ Las marcas representan trabajo desarrollado, no una certificación de que todos 
 
 | Iniciativa | Alcance previsto |
 |---|---|
-| Cliente móvil | Flutter sobre la API REST v1 y Sanctum existentes; ampliación de endpoints de registro, perfiles y agendamiento. |
+| Cliente móvil | Flutter sobre la API REST v1 y Sanctum existentes; ampliación de endpoints de registro, perfiles y agendamiento, reutilizando servicios de negocio. |
+| Evolución de notificaciones | Recordatorios, cancelaciones voluntarias notificadas, canales push y evaluación de un módulo reutilizable independiente. |
+| Infraestructura | Evaluar Oracle contenerizado, túnel integrado, pruebas Linux reproducibles y despliegue permanente. |
 | Integración y multiinquilinato | Evaluar aislamiento de datos por organización y evolución de la API para sistemas externos; estudiar PostgreSQL como alternativa de persistencia. |
 | Facturación electrónica | Evaluación e integración de Factus, con análisis de requisitos, trazabilidad y pruebas en sandbox. |
 | Órdenes médicas | Evaluar la viabilidad y condiciones de acceso a servicios de validación de órdenes, incluido MIPRES cuando resulte aplicable. |
