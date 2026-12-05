@@ -8,6 +8,7 @@
         Realizada: "success",
         Atendida: "success",
         Cancelada: "danger",
+        NoAsistio: "neutral",
     };
 
     const mensajes = {
@@ -16,6 +17,7 @@
         Realizada: "Esta atención ya fue registrada.",
         Atendida: "Esta atención ya fue registrada.",
         Cancelada: "Esta cita fue cancelada.",
+        NoAsistio: "El paciente no asistió a la cita.",
     };
 
     function asignarTexto(id, valor, alternativa = "Sin información") {

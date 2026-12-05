@@ -33,6 +33,14 @@
             </x-sigac.alert>
         @endif
 
+        @if (session('error'))
+            <x-sigac.alert variant="danger">
+
+                {{ session('error') }}
+
+            </x-sigac.alert>
+        @endif
+
         @if ($errors->any())
             <x-sigac.alert variant="danger" title="No fue posible completar la operación">
 
@@ -45,7 +53,8 @@
 
         {{-- Listado --}}
 
-        <x-sigac.card title="Pacientes registrados" subtitle="Información personal y estado de los pacientes.">
+        <x-sigac.card title="Pacientes registrados"
+            subtitle="Información personal, estado de acceso y registro del perfil.">
 
             <div class="table-responsive">
 
@@ -54,49 +63,77 @@
                     <thead>
 
                         <tr>
-                            <th scope="col">ID</th>
-                            <th scope="col">Paciente</th>
-                            <th scope="col">Documento</th>
-                            <th scope="col">Teléfono</th>
-                            <th scope="col">Ciudad</th>
-                            <th scope="col">Estado</th>
-                            <th scope="col" class="text-end">
-                                Acciones
-                            </th>
+                            <th>ID usuario</th>
+                            <th>Paciente</th>
+                            <th>Documento</th>
+                            <th>Teléfono</th>
+                            <th>Ciudad</th>
+                            <th>Cuenta</th>
+                            <th>Verificación</th>
+                            <th>Perfil</th>
+                            <th class="text-end">Acciones</th>
                         </tr>
 
                     </thead>
 
                     <tbody>
 
-                        @forelse ($pacientes as $paciente)
+                        @forelse ($pacientes as $usuario)
                             @php
-                                $activo = $paciente->estadopaciente === 'Activo';
+                                $paciente = $usuario->paciente;
+
+                                $activo = $usuario->estado === 'activo';
+
+                                $verificado = $usuario->hasVerifiedEmail();
+
+                                $etiquetaEstado = $activo ? 'Activo' : 'Inactivo';
 
                                 $varianteEstado = $activo ? 'success' : 'neutral';
+
+                                $etiquetaVerificacion = $verificado ? 'Verificado' : 'Sin verificar';
+
+                                $varianteVerificacion = $verificado ? 'success' : 'warning';
+
+                                $etiquetaPerfil = $paciente ? 'Completo' : 'Incompleto';
+
+                                $variantePerfil = $paciente ? 'success' : 'warning';
+
+                                $tituloAccion = $activo ? 'Desactivar cuenta' : 'Activar cuenta';
+
+                                $claseAccion = $activo ? 'btn-outline-danger' : 'btn-outline-success';
+
+                                $iconoAccion = $activo ? 'bi-person-x' : 'bi-person-check';
+
+                                $mensajeConfirmacion = $activo
+                                    ? '¿Desea desactivar esta cuenta? Se cerrarán sus sesiones y se revocarán sus credenciales. El paciente y sus citas permanecerán registrados.'
+                                    : '¿Desea activar esta cuenta? El paciente deberá autenticarse nuevamente y cumplir los requisitos de acceso.';
                             @endphp
 
                             <tr>
 
-                                <td>{{ $paciente->idpaciente }}</td>
+                                <td>{{ $usuario->id }}</td>
 
                                 <td>
 
                                     <div class="sigac-table-entity">
 
                                         <div class="sigac-icon sigac-icon-info">
-                                            <i class="bi bi-person" aria-hidden="true"></i>
+
+                                            <i class="bi bi-person"></i>
+
                                         </div>
 
                                         <div>
 
                                             <strong>
-                                                {{ $paciente->user?->name }}
-                                                {{ $paciente->user?->last_name }}
+                                                {{ $usuario->name }}
+                                                {{ $usuario->last_name }}
                                             </strong>
 
                                             <div class="text-muted">
-                                                {{ $paciente->user?->email }}
+
+                                                {{ $usuario->email }}
+
                                             </div>
 
                                         </div>
@@ -108,30 +145,56 @@
                                 <td>
 
                                     <div class="text-muted">
-                                        {{ $paciente->tipodoc }}
+
+                                        {{ $paciente?->tipodoc ?? 'Sin registrar' }}
+
                                     </div>
 
                                     <strong>
-                                        {{ $paciente->numdoc }}
+
+                                        {{ $paciente?->numdoc ?? '—' }}
+
                                     </strong>
 
                                 </td>
 
-                                <td>{{ $paciente->telefono }}</td>
-
-                                <td>{{ $paciente->ciudad }}</td>
-
                                 <td>
 
-                                    <x-sigac.status :label="$paciente->estadopaciente" :variant="$varianteEstado" />
+                                    {{ $paciente?->telefono ?? '—' }}
 
                                 </td>
 
                                 <td>
 
+                                    {{ $paciente?->ciudad ?? '—' }}
+
+                                </td>
+
+                                <td>
+
+                                    <x-sigac.status :label="$etiquetaEstado" :variant="$varianteEstado" />
+
+                                </td>
+
+                                <td>
+
+                                    <x-sigac.status :label="$etiquetaVerificacion" :variant="$varianteVerificacion" />
+
+                                </td>
+
+                                <td>
+
+                                    <x-sigac.status :label="$etiquetaPerfil" :variant="$variantePerfil" />
+
+                                </td>
+
+                                <td class="text-end">
+
                                     <div class="sigac-table-actions">
 
-                                        <a href="{{ route('admin.pacientes.show', $paciente) }}"
+                                        {{-- Consultar --}}
+
+                                        <a href="{{ route('admin.pacientes.show', $usuario) }}"
                                             class="btn btn-sm btn-outline-primary" title="Consultar paciente"
                                             aria-label="Consultar paciente">
 
@@ -139,7 +202,9 @@
 
                                         </a>
 
-                                        <a href="{{ route('admin.pacientes.edit', $paciente) }}"
+                                        {{-- Editar --}}
+
+                                        <a href="{{ route('admin.pacientes.edit', $usuario) }}"
                                             class="btn btn-sm btn-outline-warning" title="Editar paciente"
                                             aria-label="Editar paciente">
 
@@ -147,30 +212,22 @@
 
                                         </a>
 
-                                        <form method="POST"
-                                            action="{{ route('admin.pacientes.toggleEstado', $paciente) }}"
+                                        {{-- Activar o desactivar --}}
+
+                                        <form method="POST" action="{{ route('admin.pacientes.toggleEstado', $usuario) }}"
                                             class="d-inline">
 
                                             @csrf
                                             @method('PATCH')
 
-                                            @if ($activo)
-                                                <button type="submit" class="btn btn-sm btn-outline-danger"
-                                                    title="Desactivar paciente" aria-label="Desactivar paciente"
-                                                    onclick="return confirm('¿Está seguro de que desea desactivar este paciente?')">
+                                            <button type="submit" class="btn btn-sm {{ $claseAccion }}"
+                                                title="{{ $tituloAccion }}" aria-label="{{ $tituloAccion }}"
+                                                data-confirm="{{ $mensajeConfirmacion }}"
+                                                onclick="return confirm(this.dataset.confirm)">
 
-                                                    <i class="bi bi-person-x"></i>
+                                                <i class="bi {{ $iconoAccion }}"></i>
 
-                                                </button>
-                                            @else
-                                                <button type="submit" class="btn btn-sm btn-outline-success"
-                                                    title="Activar paciente" aria-label="Activar paciente"
-                                                    onclick="return confirm('¿Desea activar nuevamente este paciente?')">
-
-                                                    <i class="bi bi-person-check"></i>
-
-                                                </button>
-                                            @endif
+                                            </button>
 
                                         </form>
 
@@ -184,19 +241,10 @@
 
                             <tr>
 
-                                <td colspan="7">
+                                <td colspan="9">
 
                                     <x-sigac.empty-state title="No hay pacientes registrados"
-                                        description="Los pacientes registrados aparecerán en este listado." icon="people">
-
-                                        <a href="{{ route('admin.pacientes.create') }}" class="btn sigac-btn-primary">
-
-                                            <i class="bi bi-person-plus"></i>
-                                            Registrar paciente
-
-                                        </a>
-
-                                    </x-sigac.empty-state>
+                                        description="Las cuentas registradas aparecerán en este listado." icon="people" />
 
                                 </td>
 

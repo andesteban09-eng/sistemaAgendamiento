@@ -168,6 +168,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
             [ProfesionalController::class, 'toggleEstado']
         )->name('admin.profesionales.toggleEstado');
 
+        Route::patch(
+            'admin/profesionales/{profesional}/estado-operativo',
+            [ProfesionalController::class, 'toggleEstadoOperativo']
+        )->name('admin.profesionales.toggleEstadoOperativo');
+
         Route::get(
             'admin/profesionales/{profesional}',
             [ProfesionalController::class, 'show']
@@ -333,6 +338,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
             'admin/sedes/{sede}',
             [SedeController::class, 'show']
         )->name('admin.sedes.show');
+
+        Route::patch(
+            'admin/sedes/{sede}/estado',
+            [SedeController::class, 'toggleEstado']
+        )->name('admin.sedes.toggleEstado');
     });
 
 
@@ -358,16 +368,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             'auxiliar/agenda',
             [AgendaController::class, 'store']
         )->name('auxiliar.agenda.store');
-
-        Route::get(
-            'auxiliar/agenda/{agenda}/edit',
-            [AgendaController::class, 'edit']
-        )->name('auxiliar.agenda.edit');
-
-        Route::put(
-            'auxiliar/agenda/{agenda}',
-            [AgendaController::class, 'update']
-        )->name('auxiliar.agenda.update');
 
         Route::delete(
             'auxiliar/agenda/{agenda}',

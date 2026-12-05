@@ -4,79 +4,173 @@ namespace App\Http\Controllers\Auxiliar;
 
 use App\Http\Controllers\Controller;
 use App\Models\Agenda;
+use App\Models\Cita;
 use App\Models\ProfesionalSalud;
 use App\Models\Sede;
-use App\Models\Cita;
-use App\Models\PerfilServicio;
+use App\Services\Profesionales\BloqueoProfesionalesService;
+use App\Services\Sedes\BloqueoSedesService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use RuntimeException;
 
 class AgendaController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        $agendas = Agenda::with([
-            'profesional.user',
-            'sede'
-        ])
-            ->orderBy('FECHA')
-            ->orderBy('HORAINICIO')
-            ->get();
+        $filtros = $request->validate([
+            'buscar' => [
+                'nullable',
+                'string',
+                'max:100',
+            ],
+            'fecha' => [
+                'nullable',
+                'date_format:Y-m-d',
+            ],
+        ]);
 
-        return view('auxiliar.agenda.index', compact('agendas'));
+        $buscar = trim($filtros['buscar'] ?? '');
+
+        $fecha = $filtros['fecha'] ?? null;
+
+        $agendas = Agenda::query()
+            ->with([
+                'profesional.user',
+                'sede',
+            ])
+            ->withCount('cita')
+            ->when($buscar !== '', function ($query) use ($buscar) {
+                $termino = '%' . mb_strtolower($buscar) . '%';
+
+                $query->where(function ($query) use ($termino) {
+                    $query->whereRaw(
+                        'LOWER(consultorio) LIKE ?',
+                        [$termino]
+                    )
+                        ->orWhereHas(
+                            'profesional',
+                            function ($query) use ($termino) {
+                                $query->where(
+                                    'numdoc',
+                                    'like',
+                                    $termino
+                                );
+                            }
+                        )
+                        ->orWhereHas(
+                            'profesional.user',
+                            function ($query) use ($termino) {
+                                $query->whereRaw(
+                                    "LOWER(name || ' ' || last_name) LIKE ?",
+                                    [$termino]
+                                );
+                            }
+                        )
+                        ->orWhereHas(
+                            'sede',
+                            function ($query) use ($termino) {
+                                $query->whereRaw(
+                                    'LOWER(nombre) LIKE ?',
+                                    [$termino]
+                                );
+                            }
+                        );
+                });
+            })
+            ->when(
+                $fecha !== null,
+                fn($query) => $query->whereDate(
+                    'fecha',
+                    $fecha
+                )
+            )
+            ->orderBy('fecha')
+            ->orderBy('horainicio')
+            ->orderBy('idhorariodispo')
+            ->paginate(15)
+            ->withQueryString();
+
+        return view(
+            'auxiliar.agenda.index',
+            compact('agendas', 'buscar', 'fecha')
+        );
     }
 
     public function create(): View
     {
-        $profesionales = ProfesionalSalud::with([
-            'user',
-            'perfilesServicio.servicio',
-            'perfilesServicio.tipoServicio',
-        ])
-            ->where('estadoprofesionalsalud', 'Activo')
+        $profesionales = ProfesionalSalud::query()
+            ->with([
+                'user',
+                'perfilesServicio.servicio.tipoServicio',
+                'perfilesServicio.tipoServicio',
+            ])
+            ->where(
+                'estadoprofesionalsalud',
+                ProfesionalSalud::ESTADO_ACTIVO
+            )
+            ->whereHas('user', function ($query) {
+                $query->where('estado', 'activo');
+            })
             ->whereHas('perfilesServicio', function ($query) {
                 $query->where('estadoperfil', 'Activo')
                     ->whereHas('servicio', function ($query) {
-                        $query->where('estadoservicio', 'Activo');
+                        $query->where('estadoservicio', 'Activo')
+                            ->whereHas(
+                                'tipoServicio',
+                                function ($query) {
+                                    $query->where(
+                                        'estadotiposervicio',
+                                        'Activo'
+                                    );
+                                }
+                            );
                     });
             })
             ->get();
 
-        $sedes = Sede::where('ESTADOSEDE', 'Activo')
-            ->orderBy('NOMBRE')
+        $sedes = Sede::query()
+            ->where(
+                'estadosede',
+                Sede::ESTADO_ACTIVO
+            )
+            ->orderBy('nombre')
             ->get();
 
-        return view('auxiliar.agenda.create', compact(
-            'profesionales',
-            'sedes'
-        ));
+        return view(
+            'auxiliar.agenda.create',
+            compact('profesionales', 'sedes')
+        );
     }
 
-    public function store(Request $request): RedirectResponse
-    {
-        $validated = $request->validate([
+    public function store(
+        Request $request,
+        BloqueoSedesService $bloqueoSedes,
+        BloqueoProfesionalesService $bloqueoProfesionales
+    ): RedirectResponse {
+        $datos = $request->validate([
             'IDPROFESIONALSALUD' => [
                 'required',
+                'integer',
                 'exists:PROFESIONALSALUD,IDPROFESIONALSALUD',
             ],
-
             'IDSEDE' => [
                 'required',
+                'integer',
                 'exists:SEDE,IDSEDE',
             ],
-
             'FECHA' => [
                 'required',
-                'date',
-                'after_or_equal:today',
+                'date_format:Y-m-d',
+                'after_or_equal:' . now('America/Bogota')->toDateString(),
             ],
-
             'HORAINICIO' => [
                 'required',
                 'date_format:H:i',
             ],
-
             'CONSULTORIO' => [
                 'required',
                 'string',
@@ -84,112 +178,156 @@ class AgendaController extends Controller
             ],
         ]);
 
-        /*
-     * Verificar profesional
-     */
+        try {
+            DB::transaction(function () use (
+                $datos,
+                $bloqueoSedes,
+                $bloqueoProfesionales
+            ) {
+                $idsede = (int) $datos['IDSEDE'];
 
-        $profesional = ProfesionalSalud::find(
-            $validated['IDPROFESIONALSALUD']
-        );
+                $idprofesional =
+                    (int) $datos['IDPROFESIONALSALUD'];
 
-        if (!$profesional || $profesional->estadoprofesionalsalud !== 'Activo') {
+                // Bloquear sede.
+
+                $sedes = $bloqueoSedes->bloquear([
+                    $idsede,
+                ]);
+
+                $sede = $sedes->get($idsede);
+
+                if (
+                    $sede->estadosede
+                    !== Sede::ESTADO_ACTIVO
+                ) {
+                    throw ValidationException::withMessages([
+                        'IDSEDE' =>
+                        'La sede seleccionada no está activa.',
+                    ]);
+                }
+
+                // Bloquear profesional.
+
+                $profesionales = $bloqueoProfesionales
+                    ->bloquear([$idprofesional]);
+
+                $profesional = $profesionales
+                    ->get($idprofesional);
+
+                if (
+                    !$profesional->estaHabilitado()
+                    || $profesional->user?->estado !== 'activo'
+                ) {
+                    throw ValidationException::withMessages([
+                        'IDPROFESIONALSALUD' =>
+                        'El profesional no está habilitado '
+                            . 'para recibir nuevas disponibilidades.',
+                    ]);
+                }
+
+                // Verificar servicios asignados.
+
+                $tieneServicio = $profesional
+                    ->perfilesServicio()
+                    ->where('estadoperfil', 'Activo')
+                    ->whereHas('servicio', function ($query) {
+                        $query->where('estadoservicio', 'Activo')
+                            ->whereHas(
+                                'tipoServicio',
+                                function ($query) {
+                                    $query->where(
+                                        'estadotiposervicio',
+                                        'Activo'
+                                    );
+                                }
+                            );
+                    })
+                    ->exists();
+
+                if (!$tieneServicio) {
+                    throw ValidationException::withMessages([
+                        'IDPROFESIONALSALUD' =>
+                        'El profesional no tiene servicios '
+                            . 'activos asignados.',
+                    ]);
+                }
+
+                // Verificar fecha y hora.
+
+                $inicio = Carbon::createFromFormat(
+                    'Y-m-d H:i:s',
+                    $datos['FECHA']
+                        . ' '
+                        . $datos['HORAINICIO']
+                        . ':00',
+                    'America/Bogota'
+                );
+
+                if ($inicio->lte(now('America/Bogota'))) {
+                    throw ValidationException::withMessages([
+                        'HORAINICIO' =>
+                        'No se pueden registrar disponibilidades '
+                            . 'en horarios vencidos.',
+                    ]);
+                }
+
+                // Evitar duplicidades entre todas las sedes.
+
+                $hora = $datos['HORAINICIO'];
+
+                $minutos =
+                    ((int) substr($hora, 0, 2) * 60)
+                    + (int) substr($hora, 3, 2);
+
+                $existe = Agenda::query()
+                    ->where(
+                        'idprofesionalsalud',
+                        $idprofesional
+                    )
+                    ->whereDate(
+                        'fecha',
+                        $datos['FECHA']
+                    )
+                    ->whereRaw(
+                        "horainicio = NUMTODSINTERVAL(?, 'MINUTE')",
+                        [$minutos]
+                    )
+                    ->exists();
+
+                if ($existe) {
+                    throw ValidationException::withMessages([
+                        'HORAINICIO' =>
+                        'El profesional ya tiene una disponibilidad '
+                            . 'registrada para esa fecha y hora.',
+                    ]);
+                }
+
+                // Registrar disponibilidad.
+
+                Agenda::create([
+                    'idprofesionalsalud' => $idprofesional,
+                    'idsede' => $idsede,
+                    'fecha' => $datos['FECHA'],
+                    'horainicio' => '0 ' . $hora . ':00',
+                    'consultorio' => $datos['CONSULTORIO'],
+                ]);
+            }, 3);
+        } catch (RuntimeException $e) {
+            if ($e instanceof ValidationException) {
+                throw $e;
+            }
+
+            report($e);
+
             return back()
-                ->withErrors([
-                    'IDPROFESIONALSALUD' =>
-                    'El profesional seleccionado no está activo.'
-                ])
-                ->withInput();
-        }
-
-        /*
-     * Verificar que el profesional tenga
-     * al menos un servicio activo asignado
-     */
-
-        $tieneServicio = $profesional->perfilesServicio()
-            ->where('estadoperfil', 'Activo')
-            ->whereHas('servicio', function ($query) {
-                $query->where('estadoservicio', 'Activo');
-            })
-            ->exists();
-
-        if (!$tieneServicio) {
-            return back()
-                ->withErrors([
-                    'IDPROFESIONALSALUD' =>
-                    'El profesional seleccionado no tiene servicios activos asignados.'
-                ])
-                ->withInput();
-        }
-
-        /*
-     * Verificar sede
-     */
-
-        $sede = Sede::find($validated['IDSEDE']);
-
-        if (!$sede || $sede->estadosede !== 'Activo') {
-            return back()
-                ->withErrors([
-                    'IDSEDE' =>
-                    'La sede seleccionada no está activa.'
-                ])
-                ->withInput();
-        }
-
-        /*
-     * Evitar duplicidad de horario
-     */
-
-        $hora = $validated['HORAINICIO'];
-
-        $minutos = ((int) substr($hora, 0, 2) * 60)
-            + (int) substr($hora, 3, 2);
-
-        $existe = Agenda::where(
-            'IDPROFESIONALSALUD',
-            $validated['IDPROFESIONALSALUD']
-        )
-            ->whereDate('FECHA', $validated['FECHA'])
-            ->whereRaw(
-                "HORAINICIO = NUMTODSINTERVAL(?, 'MINUTE')",
-                [$minutos]
-            )
-            ->exists();
-
-        if ($existe) {
-            return back()
+                ->withInput()
                 ->withErrors([
                     'HORAINICIO' =>
-                    'El profesional ya tiene una disponibilidad registrada para esa fecha y hora.'
-                ])
-                ->withInput();
+                    'No fue posible registrar la disponibilidad. '
+                        . 'Inténtalo nuevamente.',
+                ]);
         }
-
-        /*
-     * Preparar hora para Oracle
-     */
-
-        $validated['HORAINICIO'] =
-            '0 ' . $validated['HORAINICIO'] . ':00';
-
-        /*
-     * Preparar datos para Eloquent
-     */
-
-        $datos = [
-            'idprofesionalsalud' => $validated['IDPROFESIONALSALUD'],
-            'idsede' => $validated['IDSEDE'],
-            'fecha' => $validated['FECHA'],
-            'horainicio' => $validated['HORAINICIO'],
-            'consultorio' => $validated['CONSULTORIO'],
-        ];
-
-        /*
-     * Registrar disponibilidad
-     */
-
-        Agenda::create($datos);
 
         return redirect()
             ->route('auxiliar.agenda.index')
@@ -199,200 +337,91 @@ class AgendaController extends Controller
             );
     }
 
-    public function edit(Agenda $agenda): View
-    {
-        $profesionales = ProfesionalSalud::with([
-            'user',
-            'perfilesServicio.servicio',
-            'perfilesServicio.tipoServicio',
-        ])
-            ->where('estadoprofesionalsalud', 'Activo')
-            ->whereHas('perfilesServicio', function ($query) {
-                $query->where('estadoperfil', 'Activo')
-                    ->whereHas('servicio', function ($query) {
-                        $query->where('estadoservicio', 'Activo');
-                    });
-            })
-            ->get();
+    public function destroy(
+        Agenda $agenda,
+        BloqueoSedesService $bloqueoSedes,
+        BloqueoProfesionalesService $bloqueoProfesionales
+    ): RedirectResponse {
+        try {
+            DB::transaction(function () use (
+                $agenda,
+                $bloqueoSedes,
+                $bloqueoProfesionales
+            ) {
+                $idsede = (int) $agenda->idsede;
 
-        $sedes = Sede::where('ESTADOSEDE', 'Activo')
-            ->orderBy('NOMBRE')
-            ->get();
+                $idprofesional =
+                    (int) $agenda->idprofesionalsalud;
 
-        return view('auxiliar.agenda.edit', compact(
-            'agenda',
-            'profesionales',
-            'sedes'
-        ));
-    }
+                // Respetar el orden global de bloqueos.
 
-    public function update(Request $request, Agenda $agenda): RedirectResponse
-    {
-        $validated = $request->validate([
-            'IDPROFESIONALSALUD' => [
-                'required',
-                'exists:PROFESIONALSALUD,IDPROFESIONALSALUD',
-            ],
+                $bloqueoSedes->bloquear([
+                    $idsede,
+                ]);
 
-            'IDSEDE' => [
-                'required',
-                'exists:SEDE,IDSEDE',
-            ],
+                $bloqueoProfesionales->bloquear([
+                    $idprofesional,
+                ]);
 
-            'FECHA' => [
-                'required',
-                'date',
-                'after_or_equal:today',
-            ],
+                $agendaActual = Agenda::query()
+                    ->whereKey($agenda->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            'HORAINICIO' => [
-                'required',
-                'date_format:H:i',
-            ],
+                if (
+                    (int) $agendaActual->idsede !== $idsede
+                    || (int) $agendaActual->idprofesionalsalud
+                    !== $idprofesional
+                ) {
+                    throw ValidationException::withMessages([
+                        'agenda' =>
+                        'La disponibilidad fue modificada '
+                            . 'simultáneamente.',
+                    ]);
+                }
 
-            'CONSULTORIO' => [
-                'required',
-                'string',
-                'max:45',
-            ],
-        ]);
+                // Cualquier cita impide eliminar el horario.
 
-        /*
-     * Verificar profesional
-     */
+                $tieneCita = Cita::query()
+                    ->where(
+                        'idhorariodispo',
+                        $agendaActual->idhorariodispo
+                    )
+                    ->exists();
 
-        $profesional = ProfesionalSalud::find(
-            $validated['IDPROFESIONALSALUD']
-        );
+                if ($tieneCita) {
+                    throw ValidationException::withMessages([
+                        'agenda' =>
+                        'No se puede eliminar esta disponibilidad '
+                            . 'porque tiene citas asociadas.',
+                    ]);
+                }
 
-        if (!$profesional || $profesional->estadoprofesionalsalud !== 'Activo') {
-            return back()
-                ->withErrors([
-                    'IDPROFESIONALSALUD' =>
-                    'El profesional seleccionado no está activo.'
-                ])
-                ->withInput();
+                $agendaActual->delete();
+            }, 3);
+        } catch (ValidationException $e) {
+            return redirect()
+                ->route('auxiliar.agenda.index')
+                ->with(
+                    'error',
+                    $e->validator->errors()->first()
+                );
+        } catch (RuntimeException $e) {
+            report($e);
+
+            return redirect()
+                ->route('auxiliar.agenda.index')
+                ->with(
+                    'error',
+                    'No fue posible eliminar la disponibilidad.'
+                );
         }
-
-        /*
-     * Verificar que el profesional tenga
-     * al menos un servicio activo asignado
-     */
-
-        $tieneServicio = $profesional->perfilesServicio()
-            ->where('estadoperfil', 'Activo')
-            ->whereHas('servicio', function ($query) {
-                $query->where('estadoservicio', 'Activo');
-            })
-            ->exists();
-
-        if (!$tieneServicio) {
-            return back()
-                ->withErrors([
-                    'IDPROFESIONALSALUD' =>
-                    'El profesional seleccionado no tiene servicios activos asignados.'
-                ])
-                ->withInput();
-        }
-
-        /*
-     * Verificar sede
-     */
-
-        $sede = Sede::find($validated['IDSEDE']);
-
-        if (!$sede || $sede->estadosede !== 'Activo') {
-            return back()
-                ->withErrors([
-                    'IDSEDE' =>
-                    'La sede seleccionada no está activa.'
-                ])
-                ->withInput();
-        }
-
-        /*
-     * Evitar duplicidad de horario
-     */
-
-        $hora = $validated['HORAINICIO'];
-
-        $minutos = ((int) substr($hora, 0, 2) * 60)
-            + (int) substr($hora, 3, 2);
-
-        $existe = Agenda::where(
-            'IDPROFESIONALSALUD',
-            $validated['IDPROFESIONALSALUD']
-        )
-            ->whereDate('FECHA', $validated['FECHA'])
-            ->whereRaw(
-                "HORAINICIO = NUMTODSINTERVAL(?, 'MINUTE')",
-                [$minutos]
-            )
-            ->where(
-                'IDHORARIODISPO',
-                '!=',
-                $agenda->IDHORARIODISPO
-            )
-            ->exists();
-
-        if ($existe) {
-            return back()
-                ->withErrors([
-                    'HORAINICIO' =>
-                    'El profesional ya tiene una disponibilidad registrada para esa fecha y hora.'
-                ])
-                ->withInput();
-        }
-
-        /*
-     * Preparar hora para Oracle
-     */
-
-        $validated['HORAINICIO'] =
-            '0 ' . $validated['HORAINICIO'] . ':00';
-
-        /*
-     * Preparar datos para Eloquent
-     */
-
-        $datos = [
-            'idprofesionalsalud' => $validated['IDPROFESIONALSALUD'],
-            'idsede' => $validated['IDSEDE'],
-            'fecha' => $validated['FECHA'],
-            'horainicio' => $validated['HORAINICIO'],
-            'consultorio' => $validated['CONSULTORIO'],
-        ];
-
-        /*
-     * Actualizar disponibilidad
-     */
-
-        $agenda->update($datos);
 
         return redirect()
             ->route('auxiliar.agenda.index')
             ->with(
                 'success',
-                'Disponibilidad actualizada correctamente.'
+                'Disponibilidad eliminada correctamente.'
             );
-    }
-    public function destroy(Agenda $agenda): RedirectResponse
-    {
-        $tieneCita = Cita::where(
-            'IDHORARIODISPO',
-            $agenda->IDHORARIODISPO
-        )->exists();
-
-        if ($tieneCita) {
-            return redirect()
-                ->route('auxiliar.agenda.index')
-                ->with('error', 'No se puede eliminar esta disponibilidad porque ya tiene una cita asociada.');
-        }
-
-        $agenda->delete();
-
-        return redirect()
-            ->route('auxiliar.agenda.index')
-            ->with('success', 'Disponibilidad eliminada correctamente.');
     }
 }

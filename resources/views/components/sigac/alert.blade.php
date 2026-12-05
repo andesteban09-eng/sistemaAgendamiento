@@ -1,6 +1,7 @@
 @props([
     'variant' => 'info',
     'title' => null,
+    'class' => null,
 ])
 
 @php

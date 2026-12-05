@@ -7,6 +7,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Sede extends Model
 {
+
+    public const ESTADO_ACTIVO = 'Activo';
+
+    public const ESTADO_INACTIVO = 'Inactivo';
+
+    public const ESTADO_PENDIENTE = 'Pendiente';
+
     protected $table = 'sede';
 
     protected $primaryKey = 'idsede';
@@ -16,10 +23,6 @@ class Sede extends Model
     public $incrementing = true;
 
     protected $keyType = 'int';
-
-    public const ESTADO_ACTIVO = 'Activo';
-
-    public const ESTADO_INACTIVO = 'Inactivo';
 
     protected $fillable = [
         'nombre',

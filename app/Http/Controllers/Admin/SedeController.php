@@ -7,6 +7,8 @@ use App\Models\Sede;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
+use App\Services\Sedes\GestionSedesService;
+use Illuminate\Validation\Rule;
 
 class SedeController extends Controller
 {
@@ -14,7 +16,7 @@ class SedeController extends Controller
     {
         $filtros = $request->validate([
             'buscar' => ['nullable', 'string', 'max:100'],
-            'estado' => ['nullable', 'in:Activo,Inactivo'],
+            'estado' => ['nullable', 'in:Activo,Inactivo,Pendiente'],
         ]);
 
         $query = Sede::query();
@@ -51,11 +53,17 @@ class SedeController extends Controller
             Sede::ESTADO_INACTIVO
         )->count();
 
+        $sedesPendientes = Sede::where(
+            'estadosede',
+            Sede::ESTADO_PENDIENTE
+        )->count();
+
         return view('admin.sedes.index', compact(
             'sedes',
             'totalSedes',
             'sedesActivas',
-            'sedesInactivas'
+            'sedesInactivas',
+            'sedesPendientes'
         ));
     }
 
@@ -101,6 +109,44 @@ class SedeController extends Controller
         return redirect()
             ->route('admin.sedes.index')
             ->with('success', 'Sede actualizada correctamente.');
+    }
+
+
+    public function toggleEstado(
+        Request $request,
+        Sede $sede,
+        GestionSedesService $gestionSedes
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'accion' => [
+                'required',
+                Rule::in(['activar', 'desactivar']),
+            ],
+        ]);
+
+        if ($validated['accion'] === 'activar') {
+            $gestionSedes->activar($sede);
+
+            return redirect()
+                ->route('admin.sedes.index')
+                ->with('success', 'Sede activada correctamente.');
+        }
+
+        $estado = $gestionSedes->solicitarDesactivacion($sede);
+
+        if ($estado === Sede::ESTADO_PENDIENTE) {
+            return redirect()
+                ->route('admin.sedes.index')
+                ->with(
+                    'warning',
+                    'La sede tiene citas que impiden su desactivación. '
+                        . 'El cierre se realizará cuando estas sean resueltas.'
+                );
+        }
+
+        return redirect()
+            ->route('admin.sedes.index')
+            ->with('success', 'Sede desactivada correctamente.');
     }
 
     private function validarDatos(Request $request): array

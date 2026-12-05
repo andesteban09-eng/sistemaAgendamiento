@@ -2,20 +2,19 @@
 
 namespace App\Services\Security;
 
-use App\Models\User;
 use App\Models\OtpChallenge;
-use Illuminate\Support\Facades\DB;
+use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
-use Illuminate\Support\Str;
 use RuntimeException;
 
 class PasswordSecurityService
 {
     public function __construct(
-        private readonly OtpService $otpService
+        private readonly OtpService $otpService,
+        private readonly CredentialRevocationService $credentials
     ) {}
 
     public function verifyEmail(
@@ -152,48 +151,12 @@ class PasswordSecurityService
 
         $user->password = Hash::make($password);
 
-        $user->setRememberToken(Str::random(60));
-
         if (! $user->save()) {
             throw new RuntimeException(
                 'No fue posible actualizar las credenciales.'
             );
         }
 
-        $this->revokePendingChallenges($user);
-
-        $this->revokeSessions($user);
-    }
-
-    private function revokePendingChallenges(
-        User $user
-    ): void {
-        $user->otpChallenges()
-            ->whereNull('consumed_at')
-            ->whereNull('revoked_at')
-            ->update([
-                'revoked_at' => now(),
-            ]);
-    }
-
-    private function revokeSessions(User $user): void
-    {
-        $connection = config('session.connection')
-            ?? config('database.default');
-
-        if (
-            config('session.driver') !== 'database'
-            || $connection !== config('database.default')
-        ) {
-            throw new RuntimeException(
-                'La infraestructura de sesiones no permite '
-                    . 'una revocación transaccional.'
-            );
-        }
-
-        DB::connection($connection)
-            ->table(config('session.table'))
-            ->where('user_id', $user->getKey())
-            ->delete();
+        $this->credentials->revoke($user);
     }
 }

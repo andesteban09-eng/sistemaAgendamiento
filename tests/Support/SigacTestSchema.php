@@ -36,7 +36,7 @@ final class SigacTestSchema
         ) {
             throw new RuntimeException(
                 'El esquema de pruebas solo puede utilizarse '
-                . 'sobre SQLite en memoria.'
+                    . 'sobre SQLite en memoria.'
             );
         }
     }
@@ -90,12 +90,150 @@ final class SigacTestSchema
 
             $table->enum('estadoprofesionalsalud', [
                 'Activo',
+                'Pendiente',
                 'Inactivo',
             ])->default('Activo');
 
             $table->foreignId('idusuario')
                 ->unique()
                 ->constrained('users', 'id');
+        });
+    }
+
+    public static function createDisponibilidad(): void
+    {
+        self::create();
+
+        self::createSedeTable();
+        self::createTipoServicioTable();
+        self::createServicioTable();
+        self::createPerfilServicioTable();
+        self::createAgendaTable();
+    }
+
+    private static function createSedeTable(): void
+    {
+        $schema = Schema::connection('sqlite');
+
+        if ($schema->hasTable('sede')) {
+            return;
+        }
+
+        $schema->create('sede', function (Blueprint $table) {
+            $table->id('idsede');
+            $table->string('nombre', 80);
+            $table->string('ciudad', 100);
+            $table->string('direccion', 60);
+            $table->string('detalles', 150);
+
+            $table->enum('estadosede', [
+                'Activo',
+                'Inactivo',
+                'Pendiente',
+            ])->default('Activo');
+        });
+    }
+
+    private static function createTipoServicioTable(): void
+    {
+        $schema = Schema::connection('sqlite');
+
+        if ($schema->hasTable('tiposervicio')) {
+            return;
+        }
+
+        $schema->create('tiposervicio', function (Blueprint $table) {
+            $table->id('idtiposervicio');
+            $table->string('nombre');
+            $table->string('descripcion');
+
+            $table->enum('estadotiposervicio', [
+                'Activo',
+                'Inactivo',
+            ])->default('Activo');
+        });
+    }
+
+    private static function createServicioTable(): void
+    {
+        $schema = Schema::connection('sqlite');
+
+        if ($schema->hasTable('servicio')) {
+            return;
+        }
+
+        $schema->create('servicio', function (Blueprint $table) {
+            $table->id('idservicio');
+
+            $table->foreignId('idtiposervicio')
+                ->constrained('tiposervicio', 'idtiposervicio');
+
+            $table->string('nombre');
+            $table->decimal('precio', 12, 2);
+            $table->string('prerequisitos');
+
+            $table->enum('estadoservicio', [
+                'Activo',
+                'Inactivo',
+            ])->default('Activo');
+        });
+    }
+
+    private static function createPerfilServicioTable(): void
+    {
+        $schema = Schema::connection('sqlite');
+
+        if ($schema->hasTable('perfilservicio')) {
+            return;
+        }
+
+        $schema->create('perfilservicio', function (Blueprint $table) {
+            $table->id('idperfilservicio');
+
+            $table->foreignId('idprofesionalsalud')
+                ->constrained(
+                    'profesionalsalud',
+                    'idprofesionalsalud'
+                );
+
+            $table->foreignId('idservicio')
+                ->constrained('servicio', 'idservicio');
+
+            $table->foreignId('idtiposervicio')
+                ->constrained('tiposervicio', 'idtiposervicio');
+
+            $table->date('fechaasignacion');
+
+            $table->enum('estadoperfil', [
+                'Activo',
+                'Inactivo',
+            ])->default('Activo');
+        });
+    }
+
+    private static function createAgendaTable(): void
+    {
+        $schema = Schema::connection('sqlite');
+
+        if ($schema->hasTable('agenda')) {
+            return;
+        }
+
+        $schema->create('agenda', function (Blueprint $table) {
+            $table->id('idhorariodispo');
+
+            $table->foreignId('idprofesionalsalud')
+                ->constrained(
+                    'profesionalsalud',
+                    'idprofesionalsalud'
+                );
+
+            $table->foreignId('idsede')
+                ->constrained('sede', 'idsede');
+
+            $table->date('fecha');
+            $table->string('horainicio', 40);
+            $table->string('consultorio', 45);
         });
     }
 }

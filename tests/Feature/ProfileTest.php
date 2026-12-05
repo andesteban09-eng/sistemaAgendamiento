@@ -150,7 +150,62 @@ test('account deletion is not available from the profile page', function () {
     ]);
 });
 
-test('patient without an associated profile receives a warning', function () {
+test('patient without profile can access the completion form', function () {
+    $user = User::factory()->create([
+        'rol' => 'paciente',
+        'estado' => 'activo',
+    ]);
+
+    expect($user->paciente()->exists())->toBeFalse();
+
+    $this->actingAs($user)
+        ->get(route('profile'))
+        ->assertOk()
+        ->assertSee('Completa tu perfil')
+        ->assertSee('Completar perfil')
+        ->assertSee('wire:model="tipodoc"', false)
+        ->assertSee('wire:model="numdoc"', false)
+        ->assertSee('wire:model="telefono"', false)
+        ->assertSee('wire:model="direccion"', false)
+        ->assertSee('wire:model="ciudad"', false);
+});
+
+test('patient can complete profile through the Volt component', function () {
+    $user = User::factory()->create([
+        'rol' => 'paciente',
+        'estado' => 'activo',
+    ]);
+
+    $this->actingAs($user);
+
+    expect($user->paciente()->exists())->toBeFalse();
+
+    Volt::test('profile.update-profile-information-form')
+        ->set('tipodoc', 'Cedula Ciudadania')
+        ->set('numdoc', '9000000001')
+        ->set('telefono', '3101234567')
+        ->set('direccion', 'Direccion de prueba')
+        ->set('ciudad', 'Tunja')
+        ->call('updateProfileInformation')
+        ->assertHasNoErrors()
+        ->assertNoRedirect()
+        ->assertDontSee('Completa tu perfil')
+        ->assertSee('Guardar cambios');
+
+    $this->assertDatabaseHas('paciente', [
+        'idusuario' => $user->id,
+        'tipodoc' => 'Cedula Ciudadania',
+        'numdoc' => '9000000001',
+        'telefono' => '3101234567',
+        'direccion' => 'Direccion de prueba',
+        'ciudad' => 'Tunja',
+        'estadopaciente' => 'Activo',
+    ]);
+
+    expect($user->paciente()->count())->toBe(1);
+});
+
+test('profile completion form validates mandatory patient information', function () {
     $user = User::factory()->create([
         'rol' => 'paciente',
         'estado' => 'activo',
@@ -159,7 +214,73 @@ test('patient without an associated profile receives a warning', function () {
     $this->actingAs($user);
 
     Volt::test('profile.update-profile-information-form')
-        ->assertSee(
-            'Tu cuenta todavía no tiene un perfil asociado.'
-        );
+        ->call('updateProfileInformation')
+        ->assertHasErrors([
+            'tipodoc',
+            'numdoc',
+            'telefono',
+            'direccion',
+            'ciudad',
+        ]);
+
+    expect($user->paciente()->exists())->toBeFalse();
+});
+
+test('profile completion form rejects duplicate documents', function () {
+    createPatientWithProfile();
+
+    $user = User::factory()->create([
+        'rol' => 'paciente',
+        'estado' => 'activo',
+    ]);
+
+    $this->actingAs($user);
+
+    Volt::test('profile.update-profile-information-form')
+        ->set('tipodoc', 'Cedula Ciudadania')
+        ->set('numdoc', '1000000001')
+        ->set('telefono', '3101234567')
+        ->set('direccion', 'Direccion de prueba')
+        ->set('ciudad', 'Tunja')
+        ->call('updateProfileInformation')
+        ->assertHasErrors(['numdoc']);
+
+    expect($user->paciente()->exists())->toBeFalse();
+
+    expect(DB::table('paciente')->count())->toBe(1);
+});
+
+test('existing patient document cannot be modified through Volt', function () {
+    $user = createPatientWithProfile();
+
+    $this->actingAs($user);
+
+    Volt::test('profile.update-profile-information-form')
+        ->set('tipodoc', 'Pasaporte')
+        ->set('numdoc', '9999999999')
+        ->call('updateProfileInformation')
+        ->assertHasNoErrors()
+        ->assertSet('tipodoc', 'Cedula Ciudadania')
+        ->assertSet('numdoc', '1000000001');
+
+    $this->assertDatabaseHas('paciente', [
+        'idusuario' => $user->id,
+        'tipodoc' => 'Cedula Ciudadania',
+        'numdoc' => '1000000001',
+    ]);
+
+    expect($user->paciente()->count())->toBe(1);
+});
+
+test('unverified patient cannot access profile completion page', function () {
+    $user = User::factory()->unverified()->create([
+        'rol' => 'paciente',
+        'estado' => 'activo',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('profile'))
+        ->assertRedirect(route('verification.notice'));
+
+    expect($user->paciente()->exists())->toBeFalse();
 });

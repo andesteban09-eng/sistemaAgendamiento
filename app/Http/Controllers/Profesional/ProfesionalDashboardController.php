@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
+use App\Models\ProfesionalSalud;
 
 class ProfesionalDashboardController extends Controller
 {
@@ -18,15 +19,19 @@ class ProfesionalDashboardController extends Controller
 
         abort_unless($usuario->estado === 'activo', 403);
 
-        $perfilActivo =
-            $profesional?->estadoprofesionalsalud === 'Activo';
+        $perfilActivo = $profesional?->estaHabilitado() ?? false;
 
-        $ahora = now();
+        $puedeAtender =
+            $profesional?->puedeFinalizarAtenciones() ?? false;
 
+        $estadoOperativo =
+            $profesional?->estadoprofesionalsalud;
+
+        $ahora = now('America/Bogota');
         // Inicializar siempre la colección.
         $citasRaw = collect();
 
-        if ($perfilActivo) {
+        if ($profesional) {
             $citasRaw = Cita::whereHas('agenda', function ($query) use ($profesional) {
                 $query->where(
                     'idprofesionalsalud',
@@ -46,7 +51,7 @@ class ProfesionalDashboardController extends Controller
         // Indicadores de la jornada.
 
         $citasJornada = $citasRaw->filter(
-            fn ($cita) => $cita->fechacita?->isSameDay($ahora)
+            fn($cita) => $cita->fechacita?->isSameDay($ahora)
         );
 
         $citasHoy = $citasJornada->count();
@@ -69,7 +74,7 @@ class ProfesionalDashboardController extends Controller
 
         // Eventos de FullCalendar.
 
-        $citas = $citasRaw->map(function ($cita) {
+        $citas = $citasRaw->map(function ($cita) use ($puedeAtender) {
 
             $color = match ($cita->estadocita) {
                 'Pendiente' => '#a16207',
@@ -83,7 +88,7 @@ class ProfesionalDashboardController extends Controller
 
             $pacienteNombre = trim(
                 ($usuarioPaciente?->name ?? '') . ' ' .
-                ($usuarioPaciente?->last_name ?? '')
+                    ($usuarioPaciente?->last_name ?? '')
             );
 
             $pacienteNombre =
@@ -93,8 +98,8 @@ class ProfesionalDashboardController extends Controller
                 $cita->servicio?->nombre ?? 'Sin servicio';
 
             $puedeRealizar =
-                $cita->estadocita === 'Confirmada';
-
+                $puedeAtender
+                && $cita->estadocita === Cita::ESTADO_CONFIRMADA;
             return [
                 'id' => (string) $cita->idcita,
 
@@ -126,14 +131,13 @@ class ProfesionalDashboardController extends Controller
                     ? route('profesional.citas.realizar', $cita)
                     : null,
             ];
-
         })->values();
 
         // Próxima cita programada.
 
         $proximaCitaRaw = $citasRaw->first(
-            fn ($cita) =>
-                $cita->fechacita &&
+            fn($cita) =>
+            $cita->fechacita &&
                 $cita->fechacita->gte($ahora) &&
                 in_array(
                     $cita->estadocita,
@@ -152,8 +156,8 @@ class ProfesionalDashboardController extends Controller
         // Citas confirmadas correspondientes al día de hoy.
 
         $citasPorAtender = $citas->filter(
-            fn ($cita) =>
-                $cita['estadoCita'] === 'Confirmada' &&
+            fn($cita) =>
+            $cita['estadoCita'] === 'Confirmada' &&
                 $cita['fecha'] === $ahora->format('d/m/Y')
         )->values();
 
@@ -168,7 +172,9 @@ class ProfesionalDashboardController extends Controller
             'citasRealizadas',
             'citasCanceladas',
             'proximaCita',
-            'citasPorAtender'
+            'citasPorAtender',
+            'puedeAtender',
+            'estadoOperativo',
         ));
     }
 
@@ -178,19 +184,34 @@ class ProfesionalDashboardController extends Controller
         $profesional = $usuario->profesional;
 
         abort_unless(
-            $usuario->rol === 'profesional' &&
-            $usuario->estado === 'activo' &&
-            $profesional?->estadoprofesionalsalud === 'Activo',
+            $usuario->rol === 'profesional'
+                && $usuario->estado === 'activo'
+                && $profesional,
             403
         );
 
-        $realizada = DB::transaction(function () use ($cita, $profesional) {
+        $realizada = DB::transaction(function () use (
+            $cita,
+            $profesional
+        ) {
+            $profesionalActual = ProfesionalSalud::query()
+                ->whereKey($profesional->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
 
-            $citaActual = Cita::where('idcita', $cita->idcita)
-                ->whereHas('agenda', function ($query) use ($profesional) {
+            abort_unless(
+                $profesionalActual->puedeFinalizarAtenciones(),
+                403
+            );
+
+            $citaActual = Cita::query()
+                ->where('idcita', $cita->idcita)
+                ->whereHas('agenda', function ($query) use (
+                    $profesionalActual
+                ) {
                     $query->where(
                         'idprofesionalsalud',
-                        $profesional->idprofesionalsalud
+                        $profesionalActual->idprofesionalsalud
                     );
                 })
                 ->lockForUpdate()
@@ -201,19 +222,21 @@ class ProfesionalDashboardController extends Controller
                 ->firstOrFail();
 
             abort_unless(
-                (string) $agenda->idprofesionalsalud ===
-                (string) $profesional->idprofesionalsalud,
+                (string) $agenda->idprofesionalsalud
+                    === (string) $profesionalActual->idprofesionalsalud,
                 403
             );
 
-            if ($citaActual->estadocita !== 'Confirmada') {
+            if (
+                $citaActual->estadocita
+                !== Cita::ESTADO_CONFIRMADA
+            ) {
                 return false;
             }
 
             return $citaActual->update([
-                'estadocita' => 'Realizada',
+                'estadocita' => Cita::ESTADO_REALIZADA,
             ]);
-
         }, 3);
 
         if (!$realizada) {

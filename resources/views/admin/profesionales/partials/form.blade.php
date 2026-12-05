@@ -1,5 +1,8 @@
 @php
-    $esEdicion = $profesional !== null;
+    $profesional = $profesional ?? null;
+    $usuario = $usuario ?? $profesional?->user;
+
+    $esEdicion = $usuario !== null;
 
     $tiposDocumento = [
         'Cedula Ciudadania' => 'Cédula de Ciudadanía',
@@ -11,12 +14,26 @@
         'Otro' => 'Otro',
     ];
 
-    $serviciosSeleccionados = (array) old('servicios', session()->hasOldInput() ? [] : $serviciosAsignados);
+    $serviciosSeleccionados = (array) old(
+        'servicios',
+        session()->hasOldInput()
+            ? []
+            : ($serviciosAsignados ?? [])
+    );
+
+    $estadoOperativo =
+        $profesional?->estadoprofesionalsalud;
+
+    $varianteOperativa = match ($estadoOperativo) {
+        'Activo' => 'success',
+        'Pendiente' => 'warning',
+        default => 'neutral',
+    };
 @endphp
 
-{{-- Datos de acceso --}}
-
-<x-sigac.card title="Datos de acceso" subtitle="Información de la cuenta del profesional.">
+<x-sigac.card
+    title="Datos de acceso"
+    subtitle="Información de la cuenta del profesional.">
 
     <div class="sigac-form-grid">
 
@@ -25,8 +42,13 @@
                 Nombre <span class="text-danger">*</span>
             </label>
 
-            <input type="text" name="name" id="name" class="form-control @error('name') is-invalid @enderror"
-                value="{{ old('name', $profesional?->user?->name) }}" required>
+            <input
+                type="text"
+                name="name"
+                id="name"
+                class="form-control @error('name') is-invalid @enderror"
+                value="{{ old('name', $usuario?->name) }}"
+                required>
 
             @error('name')
                 <div class="invalid-feedback">{{ $message }}</div>
@@ -38,9 +60,13 @@
                 Apellido <span class="text-danger">*</span>
             </label>
 
-            <input type="text" name="last_name" id="last_name"
+            <input
+                type="text"
+                name="last_name"
+                id="last_name"
                 class="form-control @error('last_name') is-invalid @enderror"
-                value="{{ old('last_name', $profesional?->user?->last_name) }}" required>
+                value="{{ old('last_name', $usuario?->last_name) }}"
+                required>
 
             @error('last_name')
                 <div class="invalid-feedback">{{ $message }}</div>
@@ -52,9 +78,13 @@
                 Correo electrónico <span class="text-danger">*</span>
             </label>
 
-            <input type="email" name="email" id="email"
+            <input
+                type="email"
+                name="email"
+                id="email"
                 class="form-control @error('email') is-invalid @enderror"
-                value="{{ old('email', $profesional?->user?->email) }}" required>
+                value="{{ old('email', $usuario?->email) }}"
+                required>
 
             @error('email')
                 <div class="invalid-feedback">{{ $message }}</div>
@@ -72,8 +102,12 @@
 
             </label>
 
-            <input type="password" name="password" id="password"
-                class="form-control @error('password') is-invalid @enderror" autocomplete="new-password"
+            <input
+                type="password"
+                name="password"
+                id="password"
+                class="form-control @error('password') is-invalid @enderror"
+                autocomplete="new-password"
                 @required(!$esEdicion)>
 
             @if ($esEdicion)
@@ -87,13 +121,49 @@
             @enderror
         </div>
 
+        @if ($esEdicion)
+            <div>
+                <label class="form-label">
+                    Estado de la cuenta
+                </label>
+
+                <div>
+                    <x-sigac.status
+                        :label="ucfirst($usuario->estado)"
+                        :variant="$usuario->estado === 'activo'
+                            ? 'success'
+                            : 'neutral'" />
+                </div>
+
+                <div class="form-text">
+                    Se administra desde el listado de profesionales.
+                </div>
+            </div>
+
+            <div>
+                <label class="form-label">
+                    Verificación del correo
+                </label>
+
+                <div>
+                    <x-sigac.status
+                        :label="$usuario->hasVerifiedEmail()
+                            ? 'Verificado'
+                            : 'Sin verificar'"
+                        :variant="$usuario->hasVerifiedEmail()
+                            ? 'success'
+                            : 'warning'" />
+                </div>
+            </div>
+        @endif
+
     </div>
 
 </x-sigac.card>
 
-{{-- Información profesional --}}
-
-<x-sigac.card title="Información profesional" subtitle="Datos de identificación y contacto.">
+<x-sigac.card
+    title="Información profesional"
+    subtitle="Datos de identificación y contacto.">
 
     <div class="sigac-form-grid">
 
@@ -102,12 +172,18 @@
                 Tipo de documento <span class="text-danger">*</span>
             </label>
 
-            <select name="tipodoc" id="tipodoc" class="form-select @error('tipodoc') is-invalid @enderror" required>
+            <select
+                name="tipodoc"
+                id="tipodoc"
+                class="form-select @error('tipodoc') is-invalid @enderror"
+                required>
 
                 <option value="">Seleccione...</option>
 
                 @foreach ($tiposDocumento as $valor => $texto)
-                    <option value="{{ $valor }}" @selected(old('tipodoc', $profesional?->tipodoc) === $valor)>
+                    <option
+                        value="{{ $valor }}"
+                        @selected(old('tipodoc', $profesional?->tipodoc) === $valor)>
 
                         {{ $texto }}
 
@@ -126,9 +202,13 @@
                 Número de documento <span class="text-danger">*</span>
             </label>
 
-            <input type="text" name="numdoc" id="numdoc"
+            <input
+                type="text"
+                name="numdoc"
+                id="numdoc"
                 class="form-control @error('numdoc') is-invalid @enderror"
-                value="{{ old('numdoc', $profesional?->numdoc) }}" required>
+                value="{{ old('numdoc', $profesional?->numdoc) }}"
+                required>
 
             @error('numdoc')
                 <div class="invalid-feedback">{{ $message }}</div>
@@ -140,9 +220,13 @@
                 Teléfono <span class="text-danger">*</span>
             </label>
 
-            <input type="text" name="telefono" id="telefono"
+            <input
+                type="text"
+                name="telefono"
+                id="telefono"
                 class="form-control @error('telefono') is-invalid @enderror"
-                value="{{ old('telefono', $profesional?->telefono) }}" required>
+                value="{{ old('telefono', $profesional?->telefono) }}"
+                required>
 
             @error('telefono')
                 <div class="invalid-feedback">{{ $message }}</div>
@@ -151,26 +235,20 @@
 
         @if ($esEdicion)
             <div>
-                <label for="estadoprofesionalsalud" class="form-label">
-                    Estado
+                <label class="form-label">
+                    Estado operativo
                 </label>
 
-                <select name="estadoprofesionalsalud" id="estadoprofesionalsalud"
-                    class="form-select @error('estadoprofesionalsalud') is-invalid @enderror">
+                <div>
+                    <x-sigac.status
+                        :label="$estadoOperativo ?? 'Sin registrar'"
+                        :variant="$varianteOperativa" />
+                </div>
 
-                    <option value="Activo" @selected(old('estadoprofesionalsalud', $profesional->estadoprofesionalsalud) === 'Activo')>
-                        Activo
-                    </option>
-
-                    <option value="Inactivo" @selected(old('estadoprofesionalsalud', $profesional->estadoprofesionalsalud) === 'Inactivo')>
-                        Inactivo
-                    </option>
-
-                </select>
-
-                @error('estadoprofesionalsalud')
-                    <div class="invalid-feedback">{{ $message }}</div>
-                @enderror
+                <div class="form-text">
+                    La habilitación profesional se administra
+                    mediante las acciones del listado.
+                </div>
             </div>
         @endif
 
@@ -178,12 +256,17 @@
 
 </x-sigac.card>
 
-{{-- Asignación de servicios --}}
-
-<x-sigac.card title="Servicios que puede prestar"
+<x-sigac.card
+    title="Servicios que puede prestar"
     subtitle="Selecciona los servicios que este profesional está autorizado para prestar.">
 
     @error('servicios')
+        <x-sigac.alert variant="danger">
+            {{ $message }}
+        </x-sigac.alert>
+    @enderror
+
+    @error('servicios.*')
         <x-sigac.alert variant="danger">
             {{ $message }}
         </x-sigac.alert>
@@ -200,17 +283,27 @@
             <div class="row g-3">
 
                 @foreach ($serviciosTipo as $servicio)
+
                     <div class="col-12 col-md-6 col-lg-4">
 
                         <div class="border rounded-3 p-3 h-100">
 
                             <div class="form-check mb-0">
 
-                                <input type="checkbox" class="form-check-input" name="servicios[]"
-                                    value="{{ $servicio->idservicio }}" id="servicio{{ $servicio->idservicio }}"
-                                    @checked(in_array($servicio->idservicio, $serviciosSeleccionados))>
+                                <input
+                                    type="checkbox"
+                                    class="form-check-input"
+                                    name="servicios[]"
+                                    value="{{ $servicio->idservicio }}"
+                                    id="servicio{{ $servicio->idservicio }}"
+                                    @checked(in_array(
+                                        $servicio->idservicio,
+                                        $serviciosSeleccionados
+                                    ))>
 
-                                <label class="form-check-label" for="servicio{{ $servicio->idservicio }}">
+                                <label
+                                    class="form-check-label"
+                                    for="servicio{{ $servicio->idservicio }}">
 
                                     {{ $servicio->nombre }}
 
@@ -221,6 +314,7 @@
                         </div>
 
                     </div>
+
                 @endforeach
 
             </div>
@@ -229,8 +323,10 @@
 
     @empty
 
-        <x-sigac.empty-state title="No hay servicios disponibles"
-            description="No hay servicios activos disponibles para asignar." icon="clipboard-x" />
+        <x-sigac.empty-state
+            title="No hay servicios disponibles"
+            description="No hay servicios activos disponibles para asignar."
+            icon="clipboard-x" />
 
     @endforelse
 

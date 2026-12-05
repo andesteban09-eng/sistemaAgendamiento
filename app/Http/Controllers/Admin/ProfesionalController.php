@@ -3,36 +3,39 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\ProfesionalSalud;
-use App\Models\User;
-use App\Models\Servicio;
 use App\Models\PerfilServicio;
+use App\Models\ProfesionalSalud;
+use App\Models\Servicio;
+use App\Models\TipoServicio;
+use App\Models\User;
+use App\Services\Profesionales\GestionProfesionalesService;
+use App\Services\Security\AccountSecurityService;
+use App\Services\Security\CredentialRevocationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use App\Models\TipoServicio;
 use Illuminate\Validation\Rule;
+use RuntimeException;
 
 class ProfesionalController extends Controller
 {
     public function index()
     {
-        $profesionales = ProfesionalSalud::with('user')
-            ->orderBy('idprofesionalsalud', 'desc')
+        $profesionales = User::query()
+            ->where('rol', 'profesional')
+            ->with('profesional')
+            ->orderBy('id', 'desc')
             ->get();
 
-        return view('admin.profesionales.index', compact('profesionales'));
+        return view(
+            'admin.profesionales.index',
+            compact('profesionales')
+        );
     }
+
     public function create()
     {
-        $servicios = Servicio::query()
-            ->where('estadoservicio', 'Activo')
-            ->whereHas('tipoServicio', function ($query) {
-                $query->where('estadotiposervicio', 'Activo');
-            })
-            ->with('tipoServicio')
-            ->orderBy('nombre')
-            ->get();
+        $servicios = $this->serviciosDisponibles();
 
         return view(
             'admin.profesionales.create',
@@ -40,50 +43,11 @@ class ProfesionalController extends Controller
         );
     }
 
-
     public function store(Request $request)
     {
-        $datos = $request->validate([
-            'name' => 'required|string|max:255',
-            'last_name' => 'required|string|max:255',
-
-            'email' => 'required|email|max:255|unique:users,email',
-
-            'password' => 'required|string|min:8',
-
-            'tipodoc' => 'required|string|max:40',
-
-            'numdoc' => 'required|string|max:45|unique:profesionalsalud,numdoc',
-
-            'telefono' => 'required|string|max:20',
-
-            'servicios' => 'nullable|array',
-
-            'servicios.*' => [
-                'integer',
-                'distinct',
-                Rule::exists('servicio', 'idservicio')
-                    ->where(function ($query) {
-                        $query->where('estadoservicio', 'Activo')
-                            ->whereIn(
-                                'idtiposervicio',
-                                TipoServicio::where(
-                                    'estadotiposervicio',
-                                    'Activo'
-                                )->pluck('idtiposervicio')->all()
-                            );
-                    }),
-            ],
-        ]);
+        $datos = $this->validarDatos($request);
 
         DB::transaction(function () use ($datos) {
-
-            /*
-        |--------------------------------------------------------------------------
-        | Crear usuario
-        |--------------------------------------------------------------------------
-        */
-
             $usuario = User::create([
                 'name' => $datos['name'],
                 'last_name' => $datos['last_name'],
@@ -93,56 +57,19 @@ class ProfesionalController extends Controller
                 'estado' => 'activo',
             ]);
 
-
-            /*
-        |--------------------------------------------------------------------------
-        | Crear profesional
-        |--------------------------------------------------------------------------
-        */
-
-            $profesional = ProfesionalSalud::create([
+            $profesional = $usuario->profesional()->create([
                 'tipodoc' => $datos['tipodoc'],
                 'numdoc' => $datos['numdoc'],
                 'telefono' => $datos['telefono'],
-                'estadoprofesionalsalud' => 'Activo',
-                'idusuario' => $usuario->id,
+                'estadoprofesionalsalud' =>
+                ProfesionalSalud::ESTADO_ACTIVO,
             ]);
 
-
-            /*
-        |--------------------------------------------------------------------------
-        | Asignar servicios
-        |--------------------------------------------------------------------------
-        */
-
-            $serviciosSeleccionados = $datos['servicios'] ?? [];
-
-            foreach ($serviciosSeleccionados as $idServicio) {
-
-                $servicio = Servicio::find($idServicio);
-
-                if (!$servicio) {
-                    continue;
-                }
-
-                PerfilServicio::create([
-                    'idprofesionalsalud' =>
-                    $profesional->idprofesionalsalud,
-
-                    'idservicio' =>
-                    $servicio->idservicio,
-
-                    'idtiposervicio' =>
-                    $servicio->idtiposervicio,
-
-                    'fechaasignacion' =>
-                    now(),
-
-                    'estadoperfil' =>
-                    'Activo',
-                ]);
-            }
-        });
+            $this->sincronizarServicios(
+                $profesional,
+                $datos['servicios'] ?? []
+            );
+        }, 3);
 
         return redirect()
             ->route('admin.profesionales.index')
@@ -152,33 +79,44 @@ class ProfesionalController extends Controller
             );
     }
 
-
-    public function show(ProfesionalSalud $profesional)
+    public function show(User $profesional)
     {
-        $profesional->load(['user', 'perfilesServicio.servicio.tipoServicio',]);
-        return view('admin.profesionales.show', compact('profesional'));
+        abort_unless($profesional->rol === 'profesional', 404);
+
+        $usuario = $profesional;
+        $profesional = $usuario->profesional;
+
+        $profesional?->load([
+            'perfilesServicio.servicio.tipoServicio',
+            'perfilesServicio.tipoServicio',
+        ]);
+
+        return view(
+            'admin.profesionales.show',
+            compact('usuario', 'profesional')
+        );
     }
 
-    public function edit(ProfesionalSalud $profesional)
+    public function edit(User $profesional)
     {
-        $profesional->load('user');
+        abort_unless($profesional->rol === 'profesional', 404);
 
-        $servicios = Servicio::query()
-            ->where('estadoservicio', 'Activo')
-            ->whereHas('tipoServicio', function ($query) {
-                $query->where('estadotiposervicio', 'Activo');
-            })
-            ->with('tipoServicio')
-            ->orderBy('nombre')
-            ->get();
-        $serviciosAsignados = $profesional->perfilesServicio()
+        $usuario = $profesional;
+        $profesional = $usuario->profesional;
+
+        $servicios = $this->serviciosDisponibles();
+
+        $serviciosAsignados = $profesional
+            ? $profesional->perfilesServicio()
             ->where('estadoperfil', 'Activo')
             ->pluck('idservicio')
-            ->toArray();
+            ->toArray()
+            : [];
 
         return view(
             'admin.profesionales.edit',
             compact(
+                'usuario',
                 'profesional',
                 'servicios',
                 'serviciosAsignados'
@@ -186,24 +124,279 @@ class ProfesionalController extends Controller
         );
     }
 
-    public function update(Request $request, ProfesionalSalud $profesional)
-    {
+    public function update(
+        Request $request,
+        User $profesional,
+        CredentialRevocationService $credentials
+    ) {
+        abort_unless($profesional->rol === 'profesional', 404);
+
+        $datos = $this->validarDatos(
+            $request,
+            $profesional
+        );
+
+        DB::transaction(function () use (
+            $datos,
+            $profesional,
+            $credentials
+        ) {
+            // Mantener el orden de bloqueo:
+            // perfil profesional y posteriormente cuenta.
+
+            $perfil = ProfesionalSalud::query()
+                ->where('idusuario', $profesional->id)
+                ->lockForUpdate()
+                ->first();
+
+            $usuario = User::query()
+                ->whereKey($profesional->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            abort_unless(
+                $usuario->rol === 'profesional',
+                404
+            );
+
+            $perfil ??= $usuario->profesional()->first();
+
+            // Actualizar datos personales sin modificar
+            // el estado de la cuenta.
+
+            $usuario->fill([
+                'name' => $datos['name'],
+                'last_name' => $datos['last_name'],
+                'email' => $datos['email'],
+            ]);
+
+            $correoModificado = $usuario->isDirty('email');
+
+            $passwordModificado =
+                !empty($datos['password'])
+                && !Hash::check(
+                    $datos['password'],
+                    $usuario->password
+                );
+
+            if ($correoModificado) {
+                $usuario->email_verified_at = null;
+            }
+
+            if ($passwordModificado) {
+                $usuario->password = Hash::make(
+                    $datos['password']
+                );
+            }
+
+            if (!$usuario->save()) {
+                throw new RuntimeException(
+                    'No fue posible actualizar la cuenta.'
+                );
+            }
+
+            // Completar o actualizar el perfil profesional.
+            // Los perfiles existentes conservan su estado operativo.
+
+            if (!$perfil) {
+                $perfil = new ProfesionalSalud([
+                    'estadoprofesionalsalud' =>
+                    ProfesionalSalud::ESTADO_ACTIVO,
+                ]);
+            }
+
+            $perfil->fill([
+                'tipodoc' => $datos['tipodoc'],
+                'numdoc' => $datos['numdoc'],
+                'telefono' => $datos['telefono'],
+            ]);
+
+            if (!$usuario->profesional()->save($perfil)) {
+                throw new RuntimeException(
+                    'No fue posible actualizar el perfil profesional.'
+                );
+            }
+
+            $this->sincronizarServicios(
+                $perfil,
+                $datos['servicios'] ?? []
+            );
+
+            // Revocar credenciales únicamente cuando
+            // cambien los datos sensibles de autenticación.
+
+            if ($correoModificado || $passwordModificado) {
+                $credentials->revoke($usuario);
+            }
+        }, 3);
+
+        return redirect()
+            ->route('admin.profesionales.index')
+            ->with(
+                'success',
+                'Profesional actualizado correctamente.'
+            );
+    }
+
+    public function destroy(
+        User $profesional,
+        AccountSecurityService $accountSecurity
+    ) {
+        abort_unless($profesional->rol === 'profesional', 404);
+
+        // Desactivación lógica de la cuenta.
+        // No modifica el estado operativo ni elimina registros.
+
+        $accountSecurity->deactivate($profesional);
+
+        return redirect()
+            ->route('admin.profesionales.index')
+            ->with(
+                'success',
+                'Cuenta del profesional desactivada correctamente.'
+            );
+    }
+
+    public function toggleEstado(
+        User $profesional,
+        AccountSecurityService $accountSecurity
+    ) {
+        abort_unless($profesional->rol === 'profesional', 404);
+
+        $estado = $accountSecurity->toggle($profesional);
+
+        $mensaje = $estado === 'activo'
+            ? 'Cuenta del profesional activada correctamente.'
+            : 'Cuenta del profesional desactivada correctamente.';
+
+        return redirect()
+            ->route('admin.profesionales.index')
+            ->with('success', $mensaje);
+    }
+
+    public function toggleEstadoOperativo(
+        Request $request,
+        User $profesional,
+        GestionProfesionalesService $gestionProfesionales
+    ) {
+        abort_unless($profesional->rol === 'profesional', 404);
+
         $datos = $request->validate([
+            'accion' => [
+                'required',
+                Rule::in(['activar', 'desactivar']),
+            ],
+        ]);
+
+        $perfil = $profesional->profesional;
+
+        if (!$perfil) {
+            return redirect()
+                ->route('admin.profesionales.index')
+                ->withErrors([
+                    'profesional' =>
+                    'El usuario no tiene un perfil profesional registrado.',
+                ]);
+        }
+
+        if ($datos['accion'] === 'activar') {
+            $gestionProfesionales->activar($perfil);
+
+            return redirect()
+                ->route('admin.profesionales.index')
+                ->with(
+                    'success',
+                    'Perfil profesional habilitado correctamente.'
+                );
+        }
+
+        $estado = $gestionProfesionales
+            ->solicitarDesactivacion($perfil);
+
+        if ($estado === ProfesionalSalud::ESTADO_PENDIENTE) {
+            return redirect()
+                ->route('admin.profesionales.index')
+                ->with(
+                    'warning',
+                    'El profesional tiene citas que impiden su '
+                        . 'desactivación. El cierre se realizará '
+                        . 'cuando estas sean resueltas.'
+                );
+        }
+
+        return redirect()
+            ->route('admin.profesionales.index')
+            ->with(
+                'success',
+                'Perfil profesional desactivado correctamente.'
+            );
+    }
+
+    private function serviciosDisponibles()
+    {
+        return Servicio::query()
+            ->where('estadoservicio', 'Activo')
+            ->whereHas('tipoServicio', function ($query) {
+                $query->where(
+                    'estadotiposervicio',
+                    'Activo'
+                );
+            })
+            ->with('tipoServicio')
+            ->orderBy('nombre')
+            ->get();
+    }
+
+    private function validarDatos(
+        Request $request,
+        ?User $usuario = null
+    ): array {
+        $emailUnico = Rule::unique('users', 'email');
+
+        $documentoUnico = Rule::unique(
+            'profesionalsalud',
+            'numdoc'
+        );
+
+        if ($usuario) {
+            $emailUnico->ignore($usuario->id);
+
+            if ($usuario->profesional) {
+                $documentoUnico->ignore(
+                    $usuario->profesional->idprofesionalsalud,
+                    'idprofesionalsalud'
+                );
+            }
+        }
+
+        return $request->validate([
             'name' => 'required|string|max:255',
+
             'last_name' => 'required|string|max:255',
 
-            'email' => 'required|email|max:255|unique:users,email,' . $profesional->idusuario,
+            'email' => [
+                'required',
+                'email',
+                'max:255',
+                $emailUnico,
+            ],
 
-            'password' => 'nullable|string|min:8',
+            'password' => [
+                $usuario ? 'nullable' : 'required',
+                'string',
+                'min:8',
+            ],
 
             'tipodoc' => 'required|string|max:40',
 
-            'numdoc' => 'required|string|max:45|unique:profesionalsalud,numdoc,' .
-                $profesional->idprofesionalsalud . ',idprofesionalsalud',
+            'numdoc' => [
+                'required',
+                'string',
+                'max:45',
+                $documentoUnico,
+            ],
 
             'telefono' => 'required|string|max:20',
-
-            'estadoprofesionalsalud' => 'required|in:Activo,Inactivo',
 
             'servicios' => 'nullable|array',
 
@@ -212,7 +405,8 @@ class ProfesionalController extends Controller
                 'distinct',
                 Rule::exists('servicio', 'idservicio')
                     ->where(function ($query) {
-                        $query->where('estadoservicio', 'Activo')
+                        $query
+                            ->where('estadoservicio', 'Activo')
                             ->whereIn(
                                 'idtiposervicio',
                                 TipoServicio::where(
@@ -223,161 +417,63 @@ class ProfesionalController extends Controller
                     }),
             ],
         ]);
+    }
 
-        DB::transaction(function () use ($datos, $profesional) {
+    private function sincronizarServicios(
+        ProfesionalSalud $profesional,
+        array $serviciosSeleccionados
+    ): void {
+        $serviciosDisponibles = Servicio::query()
+            ->where('estadoservicio', 'Activo')
+            ->whereHas('tipoServicio', function ($query) {
+                $query->where(
+                    'estadotiposervicio',
+                    'Activo'
+                );
+            })
+            ->pluck('idservicio');
 
-            /*
-        |--------------------------------------------------------------------------
-        | Actualizar usuario
-        |--------------------------------------------------------------------------
-        */
-
-            $usuario = $profesional->user;
-
-            $usuario->update([
-                'name' => $datos['name'],
-                'last_name' => $datos['last_name'],
-                'email' => $datos['email'],
-            ]);
-
-            if (!empty($datos['password'])) {
-                $usuario->update([
-                    'password' => Hash::make($datos['password']),
-                ]);
-            }
-
-            /*
-        |--------------------------------------------------------------------------
-        | Actualizar profesional
-        |--------------------------------------------------------------------------
-        */
-
-            $profesional->update([
-                'tipodoc' => $datos['tipodoc'],
-                'numdoc' => $datos['numdoc'],
-                'telefono' => $datos['telefono'],
-                'estadoprofesionalsalud' => $datos['estadoprofesionalsalud'],
-            ]);
-
-            $usuario->update([
-                'estado' => strtolower($datos['estadoprofesionalsalud']),
-            ]);
-
-            /*
-        |--------------------------------------------------------------------------
-        | Servicios asignados
-        |--------------------------------------------------------------------------
-        */
-
-            $serviciosSeleccionados = $datos['servicios'] ?? [];
-            $serviciosDisponibles = Servicio::query()
-                ->where('estadoservicio', 'Activo')
-                ->whereHas('tipoServicio', function ($query) {
-                    $query->where('estadotiposervicio', 'Activo');
-                })
-                ->pluck('idservicio');
-
-            /*
-        |--------------------------------------------------------------------------
-        | Desactivar asignaciones que ya no fueron seleccionadas
-        |--------------------------------------------------------------------------
-        */
-
-            PerfilServicio::where(
+        PerfilServicio::query()
+            ->where(
                 'idprofesionalsalud',
                 $profesional->idprofesionalsalud
             )
-                ->whereIn('idservicio', $serviciosDisponibles)
-                ->whereNotIn('idservicio', $serviciosSeleccionados)
-                ->update([
-                    'estadoperfil' => 'Inactivo',
-                ]);
+            ->whereIn(
+                'idservicio',
+                $serviciosDisponibles
+            )
+            ->whereNotIn(
+                'idservicio',
+                $serviciosSeleccionados
+            )
+            ->update([
+                'estadoperfil' => 'Inactivo',
+            ]);
 
-            /*
-        |--------------------------------------------------------------------------
-        | Crear o reactivar asignaciones seleccionadas
-        |--------------------------------------------------------------------------
-        */
+        foreach ($serviciosSeleccionados as $idservicio) {
+            $servicio = Servicio::find($idservicio);
 
-            foreach ($serviciosSeleccionados as $idServicio) {
-
-                $servicio = Servicio::find($idServicio);
-
-                if (!$servicio) {
-                    continue;
-                }
-
-                PerfilServicio::updateOrCreate(
-                    [
-                        'idprofesionalsalud' =>
-                        $profesional->idprofesionalsalud,
-
-                        'idservicio' =>
-                        $servicio->idservicio,
-                    ],
-                    [
-                        'idtiposervicio' =>
-                        $servicio->idtiposervicio,
-
-                        'fechaasignacion' =>
-                        now(),
-
-                        'estadoperfil' =>
-                        'Activo',
-                    ]
-                );
+            if (!$servicio) {
+                continue;
             }
-        });
 
-        return redirect()
-            ->route('admin.profesionales.index')
-            ->with(
-                'success',
-                'Profesional actualizado correctamente.'
+            PerfilServicio::updateOrCreate(
+                [
+                    'idprofesionalsalud' =>
+                    $profesional->idprofesionalsalud,
+
+                    'idservicio' =>
+                    $servicio->idservicio,
+                ],
+                [
+                    'idtiposervicio' =>
+                    $servicio->idtiposervicio,
+
+                    'fechaasignacion' => now(),
+
+                    'estadoperfil' => 'Activo',
+                ]
             );
-    }
-
-
-    public function destroy(ProfesionalSalud $profesional)
-    {
-        DB::transaction(function () use ($profesional) {
-
-            $profesional->update([
-                'estadoprofesionalsalud' => 'Inactivo',
-            ]);
-
-            $profesional->user->update([
-                'estado' => 'inactivo',
-            ]);
-        });
-
-        return redirect()
-            ->route('admin.profesionales.index')
-            ->with('success', 'Profesional desactivado correctamente.');
-    }
-
-    public function toggleEstado(ProfesionalSalud $profesional)
-    {
-        DB::transaction(function () use ($profesional) {
-
-            $nuevoEstado = $profesional->estadoprofesionalsalud === 'Activo'
-                ? 'Inactivo'
-                : 'Activo';
-
-            $profesional->update([
-                'estadoprofesionalsalud' => $nuevoEstado,
-            ]);
-
-            $profesional->user->update([
-                'estado' => strtolower($nuevoEstado),
-            ]);
-        });
-
-        return redirect()
-            ->route('admin.profesionales.index')
-            ->with(
-                'success',
-                'Estado del profesional actualizado correctamente.'
-            );
+        }
     }
 }

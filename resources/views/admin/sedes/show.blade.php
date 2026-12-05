@@ -114,6 +114,20 @@
             </x-sigac.alert>
 
         </x-sigac.card>
+        @if ($sede->estadosede === \App\Models\Sede::ESTADO_PENDIENTE)
+            <x-sigac.alert variant="warning" title="Desactivación pendiente" class="mt-3">
+                Esta sede tiene citas que impiden su cierre inmediato.
+
+                No debe admitir nuevos agendamientos, pero las citas
+                existentes que requieren atención deberán ser resueltas
+                antes de completar la desactivación.
+            </x-sigac.alert>
+        @elseif ($sede->estadosede === \App\Models\Sede::ESTADO_INACTIVO)
+            <x-sigac.alert variant="info" title="Sede inactiva" class="mt-3">
+                Esta sede no se encuentra disponible para nuevos
+                agendamientos. Sus registros históricos se conservan.
+            </x-sigac.alert>
+        @endif
 
     </div>
 @endsection

@@ -3,6 +3,7 @@
 @section('contenido')
 
     @php
+
         $serviciosPorProfesional = [];
 
         foreach ($profesionales as $profesional) {
@@ -12,16 +13,20 @@
                 if (
                     $perfil->estadoperfil === 'Activo' &&
                     $perfil->servicio &&
-                    $perfil->servicio->estadoservicio === 'Activo'
+                    $perfil->servicio->estadoservicio === 'Activo' &&
+                    $perfil->servicio->tipoServicio?->estadotiposervicio === 'Activo'
                 ) {
                     $serviciosPorProfesional[$profesional->idprofesionalsalud][] = [
                         'id' => $perfil->servicio->idservicio,
+
                         'nombre' => $perfil->servicio->nombre,
-                        'tipo' => $perfil->tipoServicio?->nombre,
+
+                        'tipo' => $perfil->servicio->tipoServicio?->nombre,
                     ];
                 }
             }
         }
+
     @endphp
 
     <div class="sigac-page">
@@ -44,7 +49,9 @@
 
         @if (session('error'))
             <x-sigac.alert variant="danger">
+
                 {{ session('error') }}
+
             </x-sigac.alert>
         @endif
 
@@ -54,6 +61,33 @@
                 @foreach ($errors->all() as $error)
                     <div>{{ $error }}</div>
                 @endforeach
+
+            </x-sigac.alert>
+        @endif
+
+        <x-sigac.alert variant="info" title="Antes de registrar una disponibilidad">
+
+            Verifica la fecha, la hora, la sede y el profesional
+            seleccionado. Una vez registrado, el horario no podrá
+            modificarse.
+
+        </x-sigac.alert>
+
+        @if ($profesionales->isEmpty() || $sedes->isEmpty())
+            <x-sigac.alert variant="warning" title="No es posible registrar disponibilidades">
+
+                @if ($profesionales->isEmpty())
+                    <div>
+                        No hay profesionales habilitados
+                        con servicios activos asignados.
+                    </div>
+                @endif
+
+                @if ($sedes->isEmpty())
+                    <div>
+                        No hay sedes activas disponibles.
+                    </div>
+                @endif
 
             </x-sigac.alert>
         @endif
@@ -74,7 +108,7 @@
 
                 </a>
 
-                <button type="submit" class="btn sigac-btn-primary">
+                <button type="submit" class="btn sigac-btn-primary" @disabled($profesionales->isEmpty() || $sedes->isEmpty())>
 
                     <i class="bi bi-calendar-plus"></i>
                     Registrar disponibilidad
@@ -105,11 +139,20 @@
             const mensajeServicio =
                 document.getElementById('mensaje-servicio');
 
+            if (
+                !profesionalSelect ||
+                !servicioSelect ||
+                !mensajeServicio
+            ) {
+                return;
+            }
+
             function cargarServicios(servicioSeleccionado = null) {
 
                 const profesionalId = profesionalSelect.value;
 
                 servicioSelect.replaceChildren();
+
                 servicioSelect.disabled = true;
 
                 if (!profesionalId) {
@@ -162,7 +205,8 @@
 
                     const servicioValido = servicios.some(
                         servicio =>
-                        String(servicio.id) === String(servicioSeleccionado)
+                        String(servicio.id) ===
+                        String(servicioSeleccionado)
                     );
 
                     if (servicioValido) {
@@ -179,11 +223,10 @@
 
             }
 
-            profesionalSelect.addEventListener('change', () => {
-
-                cargarServicios();
-
-            });
+            profesionalSelect.addEventListener(
+                'change',
+                () => cargarServicios()
+            );
 
             cargarServicios(servicioAnterior);
 
