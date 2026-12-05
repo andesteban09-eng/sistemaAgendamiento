@@ -30,12 +30,13 @@
             </x-sigac.alert>
         @endif
 
-        <form method="POST" action="{{ route('admin.pacientes.update', $paciente) }}" class="sigac-form sigac-form-card">
+        <form method="POST" action="{{ route('admin.pacientes.update', $usuario) }}" class="sigac-form sigac-form-card">
 
             @csrf
             @method('PUT')
 
             @include('admin.pacientes.partials.form', [
+                'usuario' => $usuario,
                 'paciente' => $paciente,
             ])
 

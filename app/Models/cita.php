@@ -4,9 +4,22 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Builder;
+use Carbon\Carbon;
 
 class Cita extends Model
 {
+
+    public const ESTADO_PENDIENTE = 'Pendiente';
+
+    public const ESTADO_CONFIRMADA = 'Confirmada';
+
+    public const ESTADO_REALIZADA = 'Realizada';
+
+    public const ESTADO_CANCELADA = 'Cancelada';
+
+    public const ESTADO_NO_ASISTIO = 'NoAsistio';
+
     protected $table = 'cita';
 
     protected $primaryKey = 'idcita';
@@ -62,6 +75,22 @@ class Cita extends Model
             TipoServicio::class,
             'idtiposervicio',
             'idtiposervicio'
+        );
+    }
+    public function fechaHoraInicio(): Carbon
+    {
+        return Carbon::parse(
+            $this->getRawOriginal('fechacita'),
+            'America/Bogota'
+        );
+    }
+
+    public function scopeOcupaHorario(Builder $query): Builder
+    {
+        return $query->where(
+            'estadocita',
+            '!=',
+            self::ESTADO_CANCELADA
         );
     }
 }

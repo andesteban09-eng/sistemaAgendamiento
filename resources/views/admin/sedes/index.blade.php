@@ -27,6 +27,11 @@
                 {{ session('success') }}
             </x-sigac.alert>
         @endif
+        @if (session('warning'))
+            <x-sigac.alert variant="warning">
+                {{ session('warning') }}
+            </x-sigac.alert>
+        @endif
 
         @if ($errors->any())
             <x-sigac.alert variant="danger" title="Revisa la información ingresada">
@@ -40,11 +45,13 @@
 
         {{-- Indicadores --}}
 
-        <section class="sigac-metrics">
+        <section class="sigac-metrics sigac-grid-four">
 
             <x-sigac.metric-card label="Sedes registradas" :value="$totalSedes" icon="building" color="navy" />
 
             <x-sigac.metric-card label="Sedes activas" :value="$sedesActivas" icon="check-circle" color="success" />
+
+            <x-sigac.metric-card label="Pendientes de desactivación" :value="$sedesPendientes" icon="clock" color="warning" />
 
             <x-sigac.metric-card label="Sedes inactivas" :value="$sedesInactivas" icon="pause-circle" color="neutral" />
 
@@ -95,6 +102,10 @@
 
                         <option value="Inactivo" @selected(request('estado') === 'Inactivo')>
                             Inactivo
+                        </option>
+
+                        <option value="Pendiente" @selected(request('estado') === 'Pendiente')>
+                            Pendiente de desactivación
                         </option>
 
                     </select>
@@ -172,7 +183,17 @@
 
                                 <td>
                                     @php
-                                        $varianteEstado = $sede->estadosede === 'Activo' ? 'success' : 'neutral';
+                                        $varianteEstado = match ($sede->estadosede) {
+                                            \App\Models\Sede::ESTADO_ACTIVO => 'success',
+                                            \App\Models\Sede::ESTADO_PENDIENTE => 'warning',
+                                            \App\Models\Sede::ESTADO_INACTIVO => 'neutral',
+                                            default => 'neutral',
+                                        };
+
+                                        $etiquetaEstado = match ($sede->estadosede) {
+                                            \App\Models\Sede::ESTADO_PENDIENTE => 'Pendiente de desactivación',
+                                            default => $sede->estadosede,
+                                        };
                                     @endphp
 
                                     <x-sigac.status :label="$sede->estadosede" :variant="$varianteEstado" />
@@ -196,6 +217,38 @@
                                             Editar
 
                                         </a>
+                                        @if ($sede->estadosede === \App\Models\Sede::ESTADO_ACTIVO)
+                                            <form action="{{ route('admin.sedes.toggleEstado', $sede) }}" method="POST"
+                                                class="d-inline"
+                                                onsubmit="return confirm('¿Deseas solicitar la desactivación de esta sede? El sistema evaluará las citas asociadas y podrá cancelar aquellas que cumplan el plazo permitido.');">
+                                                @csrf
+                                                @method('PATCH')
+
+                                                <input type="hidden" name="accion" value="desactivar">
+
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                    <i class="bi bi-pause-circle"></i>
+                                                    Desactivar
+                                                </button>
+
+                                            </form>
+                                        @else
+                                            <form action="{{ route('admin.sedes.toggleEstado', $sede) }}" method="POST"
+                                                class="d-inline"
+                                                onsubmit="return confirm('¿Deseas activar esta sede? Las citas previamente canceladas no serán restauradas.');">
+                                                @csrf
+                                                @method('PATCH')
+
+                                                <input type="hidden" name="accion" value="activar">
+
+                                                <button type="submit" class="btn btn-sm btn-outline-success">
+                                                    <i class="bi bi-play-circle"></i>
+
+                                                    {{ $sede->estadosede === \App\Models\Sede::ESTADO_PENDIENTE ? 'Retirar solicitud' : 'Activar' }}
+                                                </button>
+
+                                            </form>
+                                        @endif
 
                                     </div>
 

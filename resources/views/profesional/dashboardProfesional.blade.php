@@ -16,6 +16,7 @@
             ['Confirmada', 'info'],
             ['Realizada', 'success'],
             ['Cancelada', 'danger'],
+            ['No asistió', 'neutral'],
         ];
     @endphp
 
@@ -35,14 +36,30 @@
             </x-sigac.alert>
         @endif
 
-        @unless ($perfilActivo)
-            <x-sigac.alert variant="warning" title="Perfil profesional no disponible">
+        @if ($estadoOperativo === null)
+            <x-sigac.alert variant="warning" title="Perfil profesional sin registrar">
 
-                Tu perfil no está asociado o no se encuentra activo.
+                Tu cuenta todavía no tiene un perfil profesional asociado.
                 Comunícate con el administrador.
 
             </x-sigac.alert>
-        @endunless
+        @elseif ($estadoOperativo === 'Pendiente')
+            <x-sigac.alert variant="warning" title="Desactivación profesional pendiente">
+
+                Existe una solicitud de desactivación de tu perfil profesional.
+                Puedes finalizar las atenciones existentes, pero no recibirás
+                nuevas citas ni disponibilidades.
+
+            </x-sigac.alert>
+        @elseif ($estadoOperativo === 'Inactivo')
+            <x-sigac.alert variant="info" title="Perfil profesional inhabilitado">
+
+                Actualmente no estás habilitado para prestar servicios.
+                Puedes consultar tu historial de citas y administrar
+                tu perfil personal.
+
+            </x-sigac.alert>
+        @endif
 
         {{-- Indicadores --}}
 

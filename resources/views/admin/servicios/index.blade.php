@@ -75,7 +75,7 @@
                         @forelse ($servicios as $servicio)
 
                             @php
-                                $activo = $servicio->estadoServicio === 'Activo';
+                                $activo = $servicio->estadoservicio === 'Activo';
 
                                 $varianteEstado = $activo
                                     ? 'success'

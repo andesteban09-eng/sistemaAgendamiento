@@ -8,6 +8,8 @@ use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
+use App\Services\Citas\InasistenciaCitasService;
+use Illuminate\Validation\Rule;
 
 class CitaController extends Controller
 {
@@ -15,7 +17,16 @@ class CitaController extends Controller
     {
         $filtros = $request->validate([
             'documento' => ['nullable', 'string', 'max:100'],
-            'estado' => ['nullable', 'in:Pendiente,Confirmada,Realizada,Cancelada'],
+          'estado' => [
+    'nullable',
+    Rule::in([
+        Cita::ESTADO_PENDIENTE,
+        Cita::ESTADO_CONFIRMADA,
+        Cita::ESTADO_REALIZADA,
+        Cita::ESTADO_CANCELADA,
+        Cita::ESTADO_NO_ASISTIO,
+    ]),
+],
             'fecha' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
@@ -51,28 +62,57 @@ class CitaController extends Controller
         return view('auxiliar.citas.index', compact('citas'));
     }
 
-    public function confirmar(Cita $cita): RedirectResponse
-    {
+    public function confirmar(
+        Cita $cita,
+        InasistenciaCitasService $inasistencias
+    ): RedirectResponse {
         try {
-            DB::transaction(function () use ($cita) {
-                $citaActual = Cita::where('idcita', $cita->idcita)
-                    ->lockForUpdate()
-                    ->firstOrFail();
+            $confirmada = DB::transaction(
+                function () use ($cita, $inasistencias) {
+                    $citaActual = Cita::query()
+                        ->where('idcita', $cita->idcita)
+                        ->lockForUpdate()
+                        ->firstOrFail();
 
-                if ($citaActual->estadocita !== 'Pendiente') {
-                    throw new \RuntimeException(
-                        'Solo se puede confirmar la llegada de una cita pendiente.'
-                    );
+                    if (
+                        $citaActual->estadocita
+                        !== Cita::ESTADO_PENDIENTE
+                    ) {
+                        throw new \RuntimeException(
+                            'Solo se puede confirmar la llegada de una cita pendiente.'
+                        );
+                    }
+
+                    if ($inasistencias->haVencido($citaActual)) {
+                        $citaActual->update([
+                            'estadocita' => Cita::ESTADO_NO_ASISTIO,
+                        ]);
+
+                        return false;
+                    }
+
+                    $citaActual->update([
+                        'estadocita' => Cita::ESTADO_CONFIRMADA,
+                    ]);
+
+                    return true;
                 }
+            );
 
-                $citaActual->update([
-                    'estadocita' => 'Confirmada',
-                ]);
-            });
+            if (! $confirmada) {
+                return back()->with(
+                    'error',
+                    'El plazo para confirmar la llegada ha vencido. '
+                        . 'La cita fue registrada como inasistencia.'
+                );
+            }
 
             return redirect()
                 ->route('auxiliar.citas.index')
-                ->with('success', 'La llegada del paciente fue confirmada correctamente.');
+                ->with(
+                    'success',
+                    'La llegada del paciente fue confirmada correctamente.'
+                );
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }

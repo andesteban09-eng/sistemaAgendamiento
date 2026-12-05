@@ -67,7 +67,7 @@
                             </a>
                         </li>
                         <li>
-                            <a class="dropdown-item btn-agendar" href="{{ route('inicio') }}">
+                            <a class="dropdown-item btn-agendar" href="{{ route('login') }}">
                                 <i class="bi bi-calendar2-check-fill" aria-hidden="true"></i>
                                 Agendar Cita Médica
                             </a>

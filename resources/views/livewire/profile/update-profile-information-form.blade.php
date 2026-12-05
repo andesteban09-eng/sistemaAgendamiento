@@ -9,6 +9,8 @@ use Livewire\Volt\Component;
 new class extends Component {
     public string $name = '';
     public string $last_name = '';
+    public string $tipodoc = '';
+    public string $numdoc = '';
     public string $telefono = '';
     public string $direccion = '';
     public string $ciudad = '';
@@ -32,12 +34,16 @@ new class extends Component {
         $this->last_name = $user->last_name;
 
         if ($user->rol === 'paciente') {
+            $this->tipodoc = $user->paciente?->tipodoc ?? '';
+            $this->numdoc = $user->paciente?->numdoc ?? '';
             $this->telefono = $user->paciente?->telefono ?? '';
             $this->direccion = $user->paciente?->direccion ?? '';
             $this->ciudad = $user->paciente?->ciudad ?? '';
         }
 
         if ($user->rol === 'profesional') {
+            $this->tipodoc = $user->profesional?->tipodoc ?? '';
+            $this->numdoc = $user->profesional?->numdoc ?? '';
             $this->telefono = $user->profesional?->telefono ?? '';
         }
     }
@@ -49,6 +55,8 @@ new class extends Component {
         app(ProfileService::class)->update(Auth::user(), [
             'name' => $this->name,
             'last_name' => $this->last_name,
+            'tipodoc' => $this->tipodoc,
+            'numdoc' => $this->numdoc,
             'telefono' => $this->telefono,
             'direccion' => $this->direccion,
             'ciudad' => $this->ciudad,
@@ -76,6 +84,8 @@ new class extends Component {
             'profesional' => $user->profesional,
             default => null,
         };
+
+        $completarPerfil = $user->rol === 'paciente' && $details === null;
     @endphp
 
     <header class="sigac-profile-section-header">
@@ -98,6 +108,17 @@ new class extends Component {
             {{ $message }}
         </div>
     @enderror
+
+    @if ($completarPerfil)
+        <div class="alert alert-warning">
+            <strong>Completa tu perfil</strong>
+
+            <div>
+                Registra tu documento de identidad y tus datos
+                de contacto para acceder a los servicios de SIGAC.
+            </div>
+        </div>
+    @endif
 
     <form wire:submit="updateProfileInformation">
 
@@ -125,27 +146,77 @@ new class extends Component {
                 @enderror
             </div>
 
-            @if ($details)
-                <div class="sigac-profile-field">
-                    <label>Tipo de documento</label>
+            @if ($completarPerfil)
 
-                    <div class="sigac-profile-readonly">
-                        {{ $details->tipodoc }}
-                    </div>
+                <div class="sigac-profile-field">
+                    <label for="profile_tipodoc">
+                        Tipo de documento
+                    </label>
+
+                    <select id="profile_tipodoc" wire:model="tipodoc"
+                        class="form-select @error('tipodoc') is-invalid @enderror" required>
+
+                        <option value="">
+                            Selecciona una opción
+                        </option>
+
+                        @foreach (ProfileService::TIPOS_DOCUMENTO as $tipo)
+                            <option value="{{ $tipo }}">
+                                {{ $tipo }}
+                            </option>
+                        @endforeach
+
+                    </select>
+
+                    @error('tipodoc')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
                 </div>
 
                 <div class="sigac-profile-field">
-                    <label>Número de documento</label>
+                    <label for="profile_numdoc">
+                        Número de documento
+                    </label>
 
-                    <div class="sigac-profile-readonly">
-                        {{ $details->numdoc }}
-                    </div>
+                    <input id="profile_numdoc" wire:model="numdoc" type="text" maxlength="45"
+                        class="form-control @error('numdoc') is-invalid @enderror" required>
+
+                    @error('numdoc')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
                 </div>
+            @elseif ($details)
+                <div class="sigac-profile-field">
+                    <label for="profile_tipodoc">
+                        Tipo de documento
+                    </label>
+
+                    <input id="profile_tipodoc" type="text" class="form-control sigac-profile-readonly"
+                        value="{{ $details->tipodoc }}" readonly>
+                </div>
+
+                <div class="sigac-profile-field">
+                    <label for="profile_numdoc">
+                        Número de documento
+                    </label>
+
+                    <input id="profile_numdoc" type="text" class="form-control sigac-profile-readonly"
+                        value="{{ $details->numdoc }}" readonly>
+                </div>
+
             @endif
 
         </div>
 
-        @if ($details)
+        @if ($completarPerfil)
+            <p class="small text-muted mt-2">
+                Verifica tu documento antes de guardar.
+                No podrás modificarlo directamente después
+                de completar tu perfil.
+            </p>
+        @endif
+
+        @if ($details || $completarPerfil)
 
             <h6 class="sigac-profile-subtitle">
                 <i class="bi bi-telephone me-2"></i>
@@ -201,64 +272,77 @@ new class extends Component {
         <div class="sigac-profile-grid">
 
             <div class="sigac-profile-field">
-                <label>Rol</label>
-                <div class="sigac-profile-readonly">
-                    {{ ucfirst($user->rol) }}
-                </div>
+                <label for="profile_rol">Rol</label>
+
+                <input id="profile_rol" type="text" class="form-control sigac-profile-readonly"
+                    value="{{ ucfirst($user->rol) }}" readonly>
             </div>
 
             <div class="sigac-profile-field">
-                <label>Estado de la cuenta</label>
-                <div class="sigac-profile-readonly">
-                    {{ ucfirst($user->estado) }}
-                </div>
+                <label for="profile_estado">
+                    Estado de la cuenta
+                </label>
+
+                <input id="profile_estado" type="text" class="form-control sigac-profile-readonly"
+                    value="{{ ucfirst($user->estado) }}" readonly>
             </div>
 
             @if ($user->rol === 'paciente' && $details)
                 <div class="sigac-profile-field">
-                    <label>Fecha de registro del paciente</label>
+                    <label for="profile_fecharegistro">
+                        Fecha de registro del paciente
+                    </label>
 
-                    <div class="sigac-profile-readonly">
-                        {{ $details->fecharegistro ?? 'No registrada' }}
-                    </div>
+                    <input id="profile_fecharegistro" type="text" class="form-control sigac-profile-readonly"
+                        value="{{ $details->fecharegistro ?? 'No registrada' }}" readonly>
                 </div>
 
                 <div class="sigac-profile-field">
-                    <label>Estado del paciente</label>
+                    <label for="profile_estadopaciente">
+                        Estado del paciente
+                    </label>
 
-                    <div class="sigac-profile-readonly">
-                        {{ $details->estadopaciente }}
-                    </div>
+                    <input id="profile_estadopaciente" type="text" class="form-control sigac-profile-readonly"
+                        value="{{ $details->estadopaciente }}" readonly>
                 </div>
             @elseif ($user->rol === 'profesional' && $details)
                 <div class="sigac-profile-field">
-                    <label>Estado del profesional</label>
+                    <label for="profile_estadoprofesional">
+                        Estado del profesional
+                    </label>
 
-                    <div class="sigac-profile-readonly">
-                        {{ $details->estadoprofesionalsalud }}
-                    </div>
+                    <input id="profile_estadoprofesional" type="text" class="form-control sigac-profile-readonly"
+                        value="{{ $details->estadoprofesionalsalud }}" readonly>
                 </div>
             @endif
 
         </div>
 
-        @if (in_array($user->rol, ['paciente', 'profesional'], true) && !$details)
+        @if ($user->rol === 'profesional' && !$details)
             <div class="alert alert-warning mt-3">
                 Tu cuenta todavía no tiene un perfil asociado.
+                Comunícate con el administrador.
             </div>
         @else
             <div class="sigac-profile-actions">
 
-                <button type="submit" class="sigac-profile-btn" wire:loading.attr="disabled">
+                <button type="submit" class="sigac-profile-btn" wire:loading.attr="disabled"
+                    wire:target="updateProfileInformation">
+
                     <i class="bi bi-floppy me-2"></i>
 
                     <span wire:loading.remove wire:target="updateProfileInformation">
-                        Guardar cambios
+
+                        {{ $completarPerfil ? 'Completar perfil' : 'Guardar cambios' }}
+
                     </span>
 
                     <span wire:loading wire:target="updateProfileInformation">
+
                         Guardando...
+
                     </span>
+
                 </button>
 
             </div>
@@ -285,10 +369,5 @@ new class extends Component {
         </div>
 
     </div>
-
-    <p class="sigac-profile-hint">
-        El cambio de correo electrónico requiere un
-        procedimiento de seguridad independiente.
-    </p>
 
 </section>

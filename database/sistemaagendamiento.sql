@@ -483,4 +483,63 @@ create index idx_otp_attempt_date on
       attempted_at
    );
 
+
+
+alter table sede
+   add constraint chk_sede_estado_v2
+      check ( estadosede in ( 'Activo',
+                              'Inactivo',
+                              'Pendiente' ) );
+alter table sede drop constraint chk_sede_estado;
+
+alter table sede rename constraint chk_sede_estado_v2 to chk_sede_estado;
+
+
+alter table cita
+   add constraint chk_cita_estado_v2
+      check ( estadocita in ( 'Pendiente',
+                              'Confirmada',
+                              'Realizada',
+                              'Cancelada',
+                              'NoAsistio' ) );
+
+alter table cita drop constraint chk_cita_estado;
+
+alter table cita rename constraint chk_cita_estado_v2 to chk_cita_estado;
+
+alter table profesionalsalud
+   add constraint chk_prof_estado_v2
+      check ( estadoprofesionalsalud in ( 'Activo',
+                                          'Pendiente',
+                                          'Inactivo' ) )
+         enable validate;
+
+alter table profesionalsalud drop constraint chk_prof_estado;
+
+alter table profesionalsalud rename constraint chk_prof_estado_v2 to chk_prof_estado;
+
+create unique index uq_cita_horario_ocupado on
+   cita (
+      case
+         when
+            estadocita
+         <> 'Cancelada' then
+               idhorariodispo
+         else
+            null
+      end
+   );
+
+create unique index uq_agenda_prof_fecha_hora on
+   agenda (
+      idprofesionalsalud,
+   trunc(fecha),
+      horainicio
+   );
+
+alter table agenda
+   add constraint ck_agenda_fecha_normalizada
+      check ( fecha = trunc(fecha) )
+         enable validate;
+
 commit;
