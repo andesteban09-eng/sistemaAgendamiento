@@ -5,8 +5,6 @@
 
     @include('partials.head')
 
-    <link rel="stylesheet" href="{{ asset('css/footer.css') }}">
-
     <link rel="stylesheet" href="{{ asset('css/auth-layout.css') }}">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])

@@ -1,0 +1,390 @@
+/* =====================================================
+   SIGAC - Componentes del portal público
+   ===================================================== */
+
+/* Barra institucional */
+
+.sigac-public-topbar {
+    background: var(--azul-oscuro);
+    color: #dce8f6;
+    padding: 0.4rem 0;
+    font-size: 0.75rem;
+}
+
+.sigac-public-topbar i {
+    color: var(--aqua-claro);
+}
+
+/* Navegación */
+
+.sigac-public-navbar.navbar {
+    background: #fff;
+    min-height: 70px;
+    padding: 0.65rem 0;
+    border-bottom: 1px solid var(--sigac-border);
+    box-shadow: 0 2px 10px rgba(10, 37, 88, 0.04);
+}
+
+.sigac-public-navbar .navbar-brand {
+    padding: 0;
+    margin-right: 1rem;
+}
+
+.sigac-public-navbar .navbar-brand img {
+    display: block;
+    height: 46px;
+    max-height: 46px;
+    max-width: 180px;
+    width: auto;
+    object-fit: contain;
+}
+
+.sigac-public-navbar .navbar-nav .nav-link {
+    font-family: "Open Sans", sans-serif;
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: normal;
+    padding: 0.7rem 0.85rem;
+    border-radius: 8px;
+    color: var(--azul-oscuro) !important;
+}
+
+.sigac-public-navbar .navbar-nav .nav-link:hover {
+    background: var(--gris-claro);
+    color: var(--sigac-info) !important;
+}
+
+/* Botones principales */
+
+.sigac-public-navbar .sigac-public-primary,
+.sigac-public-navbar .sigac-public-account {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+
+    min-height: 44px;
+    padding: 0.65rem 1rem;
+
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+    border-radius: 8px;
+
+    transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease,
+        color 0.2s ease;
+}
+
+.sigac-public-navbar .sigac-public-primary {
+    background: var(--aqua);
+    border: 1px solid var(--aqua);
+    color: var(--azul-oscuro);
+}
+
+.sigac-public-navbar .sigac-public-primary:hover {
+    background: var(--aqua-claro);
+    border-color: var(--aqua-claro);
+    color: var(--azul-oscuro);
+}
+
+.sigac-public-navbar .sigac-public-account {
+    background: #fff;
+    border: 1px solid var(--sigac-border);
+    color: var(--azul-oscuro);
+}
+
+.sigac-public-navbar .sigac-public-account:hover {
+    background: var(--azul-oscuro);
+    border-color: var(--azul-oscuro);
+    color: #fff;
+}
+
+/* Botón de navegación móvil */
+
+.sigac-public-navbar .navbar-toggler {
+    display: none;
+    align-items: center;
+    justify-content: center;
+
+    width: 44px;
+    height: 44px;
+    padding: 0;
+
+    background: var(--gris-claro);
+    border: 1px solid var(--sigac-border);
+    border-radius: 10px;
+
+    color: var(--azul-oscuro);
+    font-size: 1.65rem;
+}
+
+/* Footer público */
+
+footer.sigac-public-footer {
+    background: var(--azul-oscuro);
+    color: #c8d8ec;
+    padding: 1.75rem 0 0;
+    font-size: 0.85rem;
+    border-top: 3px solid var(--aqua);
+}
+
+.sigac-public-footer .sigac-footer-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.sigac-public-footer .sigac-footer-brand img {
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+    background: #fff;
+    border-radius: 10px;
+    padding: 4px;
+}
+
+.sigac-public-footer .sigac-footer-name {
+    display: block;
+    color: #fff;
+    font-family: "Montserrat", sans-serif;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.sigac-public-footer .sigac-footer-tagline {
+    display: block;
+    color: var(--aqua-claro);
+    font-size: 0.72rem;
+}
+
+.sigac-public-footer .sigac-footer-description {
+    max-width: 350px;
+    line-height: 1.65;
+    margin: 0.75rem 0 0;
+}
+
+.sigac-public-footer .sigac-footer-heading {
+    color: #fff;
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin-bottom: 0.75rem;
+}
+
+.sigac-public-footer a {
+    display: block;
+    color: #c8d8ec;
+    text-decoration: none;
+    margin-bottom: 0.5rem;
+    line-height: 1.6;
+}
+
+.sigac-public-footer a:hover {
+    color: var(--aqua-claro);
+}
+
+.sigac-public-footer .sigac-footer-bottom {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    margin-top: 1.25rem;
+    padding: 0.85rem 0;
+    font-size: 0.75rem;
+}
+
+/* Accesibilidad */
+
+.sigac-public-navbar a:focus-visible,
+.sigac-public-navbar button:focus-visible,
+.sigac-public-footer a:focus-visible {
+    outline: 3px solid var(--aqua);
+    outline-offset: 3px;
+}
+
+/* =====================================================
+   TABLETS Y MÓVILES
+   ===================================================== */
+
+@media (max-width: 991.98px) {
+    .sigac-public-navbar.navbar {
+        min-height: 62px;
+        padding: 0.5rem 0;
+    }
+
+    .sigac-public-navbar .navbar-brand img {
+        height: 38px;
+        max-height: 38px;
+        max-width: 155px;
+    }
+
+    .sigac-public-navbar .navbar-toggler {
+        display: inline-flex;
+    }
+
+    .sigac-public-navbar .navbar-collapse {
+        max-height: calc(100dvh - 80px);
+        overflow-y: auto;
+    }
+
+    .sigac-public-navbar .navbar-nav {
+        gap: 0.35rem;
+        padding: 0.85rem 0 0.5rem;
+    }
+
+    .sigac-public-navbar .navbar-nav .nav-link {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0.75rem;
+    }
+
+    .sigac-public-navbar .sigac-public-primary,
+    .sigac-public-navbar .sigac-public-account {
+        width: 100%;
+    }
+}
+
+/* Teléfonos */
+
+@media (max-width: 767.98px) {
+    .sigac-public-topbar {
+        display: none;
+    }
+
+    footer.sigac-public-footer {
+        padding-top: 1.25rem;
+    }
+
+    .sigac-public-footer .sigac-footer-description {
+        font-size: 0.8rem;
+    }
+
+    .sigac-public-footer .sigac-footer-heading {
+        font-size: 0.85rem;
+    }
+
+    .sigac-public-footer a {
+        min-height: 32px;
+        font-size: 0.8rem;
+    }
+
+    .sigac-public-footer .sigac-footer-bottom {
+        font-size: 0.7rem;
+        margin-top: 0.75rem;
+    }
+}
+
+/* =====================================================
+   SIGAC - Footer compacto de autenticación
+   ===================================================== */
+
+footer.auth-footer.sigac-auth-footer {
+    background: var(--azul-oscuro);
+    color: #c8d8ec;
+    border-top: 3px solid var(--aqua);
+    padding: 0.85rem 0;
+    font-size: 0.8rem;
+}
+
+.sigac-auth-footer .sigac-auth-footer-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.sigac-auth-footer .sigac-auth-footer-brand img {
+    width: 36px;
+    height: 36px;
+    padding: 3px;
+    background: #fff;
+    border-radius: 8px;
+    object-fit: contain;
+}
+
+.sigac-auth-footer .sigac-auth-footer-name {
+    display: block;
+    font-family: "Montserrat", sans-serif;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #fff;
+}
+
+.sigac-auth-footer .sigac-auth-footer-copyright {
+    color: #c8d8ec;
+    font-size: 0.72rem;
+    line-height: 1.5;
+    margin: 0;
+}
+
+.sigac-auth-footer nav a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: #c8d8ec;
+    text-decoration: none;
+    margin: 0;
+    padding: 0.4rem 0.65rem;
+    border-radius: 6px;
+    transition:
+        background-color 0.2s,
+        color 0.2s;
+}
+
+.sigac-auth-footer nav a:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--aqua-claro);
+}
+
+.sigac-auth-footer nav a:focus-visible {
+    outline: 2px solid var(--aqua);
+    outline-offset: 3px;
+}
+
+/* Adaptación móvil */
+
+@media (max-width: 767.98px) {
+    footer.auth-footer.sigac-auth-footer {
+        padding: 1rem 0.5rem;
+    }
+
+    .sigac-auth-footer .sigac-auth-footer-brand {
+        flex-direction: column;
+        text-align: center;
+        gap: 0.4rem;
+    }
+
+    .sigac-auth-footer .sigac-auth-footer-brand img {
+        width: 32px;
+        height: 32px;
+    }
+
+    .sigac-auth-footer .sigac-auth-footer-copyright {
+        font-size: 0.7rem;
+    }
+
+    .sigac-auth-footer nav a {
+        min-height: 44px;
+        font-size: 0.75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sigac-auth-footer nav a {
+        transition: none;
+    }
+}
+
+/* Movimiento reducido */
+
+@media (prefers-reduced-motion: reduce) {
+    .sigac-public-navbar *,
+    .sigac-public-footer * {
+        transition: none !important;
+    }
+}

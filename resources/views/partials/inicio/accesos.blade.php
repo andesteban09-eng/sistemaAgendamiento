@@ -1,0 +1,6 @@
+<section class="inicio-actions container py-3" aria-label="Accesos rápidos"><div class="row g-2 g-md-3">
+<div class="col-6 col-md-3"><a class="inicio-action d-flex align-items-center gap-3 h-100" href="{{ $agendar }}"><i class="bi bi-calendar2-plus" aria-hidden="true"></i><span>{{ $usuario && !$esPaciente ? 'Mi panel' : 'Agendar cita' }}</span><i class="bi bi-chevron-right ms-auto inicio-arrow" aria-hidden="true"></i></a></div>
+<div class="col-6 col-md-3"><a class="inicio-action d-flex align-items-center gap-3 h-100" href="{{ $misCitas }}"><i class="bi bi-calendar2-check" aria-hidden="true"></i><span>{{ $usuario && !$esPaciente ? 'Gestión institucional' : 'Mis citas' }}</span><i class="bi bi-chevron-right ms-auto inicio-arrow" aria-hidden="true"></i></a></div>
+<div class="col-6 col-md-3"><a class="inicio-action d-flex align-items-center gap-3 h-100" href="{{ $perfil }}"><i class="bi bi-person-circle" aria-hidden="true"></i><span>{{ 'Mi perfil' }}</span><i class="bi bi-chevron-right ms-auto inicio-arrow" aria-hidden="true"></i></a></div>
+<div class="col-6 col-md-3"><a class="inicio-action d-flex align-items-center gap-3 h-100" href="#servicios"><i class="bi bi-grid" aria-hidden="true"></i><span>{{ 'Servicios' }}</span><i class="bi bi-chevron-right ms-auto inicio-arrow" aria-hidden="true"></i></a></div>
+</div></section>

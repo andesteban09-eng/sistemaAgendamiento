@@ -1,60 +1,89 @@
-<footer>
+<footer class="sigac-public-footer">
+
     <div class="container">
-        <div class="row g-4 footer-content">
-            <div class="col-12 col-lg-4">
-                <div class="d-flex align-items-center">
-                    <div class="footer-logo">
-                        <img src="{{ asset('img/favicon.png') }}" class="img-fluid">
+
+        <div class="row g-3 g-lg-4 align-items-start">
+
+            <div class="col-12 col-lg-6">
+
+                <div class="sigac-footer-brand">
+                    <img src="{{ asset('img/favicon.png') }}" alt="">
+
+                    <div>
+                        <span class="sigac-footer-name">
+                            SIGAC
+                        </span>
+
+                        <span class="sigac-footer-tagline">
+                            Gestión digital en salud
+                        </span>
                     </div>
-                    <h3>SIGAC</h3>
                 </div>
-                <div>
-                    <h2 class="footer-info">
-                        SIGAC
-                    </h2>
-                    <h2 class="footer-info">
-                        Sistema integral web de gestión, automatización y agendamiento de citas médicas para IPS en
-                        Boyacá
-                    </h2>
-                </div>
-                <div class="footer-social">
-                    <a href="" class="bi-facebook"></a>
-                    <a href="" class="bi-instagram"></a>
-                    <a href="" class="bi-whatsapp"></a>
-                </div>
+
+                <p class="sigac-footer-description">
+                    Sistema Integral Web de Gestión,
+                    Automatización y Agendamiento de Citas.
+                </p>
+
             </div>
 
-            <div class="col-12 col-lg-4">
-                <h3>Enlaces Útiles</h3>
-                <a href="{{ route('inicio') }}">Inicio</a>
-                <a href="#">Nosotros</a>
-                <a href="#">Contacto</a>
-                <a href="#">Políticas de Privacidad</a>
+            <div class="col-6 col-lg-3">
+
+                <h2 class="sigac-footer-heading">
+                    Navegación
+                </h2>
+
+                <a href="{{ route('inicio') }}">
+                    Inicio
+                </a>
+
+                <a href="{{ route('inicio') }}#servicios">
+                    Servicios de salud
+                </a>
+
             </div>
 
-            <div class="col-12 col-lg-4">
-                <h3>Reguladores</h3>
+            <div class="col-6 col-lg-3">
 
-                <div class="row">
-                    <div class="col-4 text-center">
-                        <img src="{{ asset('img/supersalud.png') }}" class="img-fluid footer-regulador">
-                    </div>
+                <h2 class="sigac-footer-heading">
+                    Mi cuenta
+                </h2>
 
-                    <div class="col-4 text-center">
-                        <img src="{{ asset('img/Minsalud.png') }}" class="img-fluid footer-regulador">
-                    </div>
+                @guest
+                    <a href="{{ route('login') }}">
+                        Iniciar sesión
+                    </a>
 
-                    <div class="col-4 text-center">
-                        <img src="{{ asset('img/goberBoyaca.png') }}" class="img-fluid footer-regulador">
-                    </div>
-                </div>
+                    <a href="{{ route('register') }}">
+                        Crear cuenta
+                    </a>
+                @else
+                    <a href="{{ route('dashboard') }}">
+                        Mi panel
+                    </a>
+
+                    <a href="{{ route('profile') }}">
+                        Mi perfil
+                    </a>
+                @endguest
+
             </div>
+
         </div>
+
+        <div class="sigac-footer-bottom">
+
+            <span>
+                &copy; {{ now()->year }} SIGAC
+            </span>
+
+            <span>
+                <i class="bi bi-geo-alt me-1" aria-hidden="true"></i>
+                Boyacá, Colombia
+            </span>
+
+        </div>
+
     </div>
-    <!-- WhatsApp flotante -->
-    <a href="https://api.whatsapp.com/send?phone=573222142537" class="whatsapp-float" target="_blank"
-        title="Escríbenos por WhatsApp">
-        <i class="bi bi-whatsapp"></i>
-    </a>
 
 </footer>

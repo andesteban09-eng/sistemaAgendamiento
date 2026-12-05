@@ -1,22 +1,40 @@
-<footer class="auth-footer">
+<footer class="auth-footer sigac-auth-footer">
+
     <div class="container">
-        <div class="d-flex flex-column flex-md-row align-items-center justify-content-between gap-2 py-2">
-            <p class="footer-info m-0 text-center text-md-start">
-                &copy; {{ date('Y') }} SIGAC. Todos los derechos reservados.
-            </p>
 
-            <nav class="d-flex flex-wrap justify-content-center align-items-center gap-3" aria-label="Enlaces legales">
+        <div class="d-flex flex-column flex-md-row
+            align-items-center justify-content-between gap-3">
 
-                <a href="#" class="m-0 small">
-                    Política de privacidad
-                </a>
+            <div class="sigac-auth-footer-brand">
 
-                <a href="#" class="m-0 small">
-                    Términos y condiciones
+                <img src="{{ asset('img/favicon.png') }}" alt="">
+
+                <div>
+                    <span class="sigac-auth-footer-name">
+                        SIGAC
+                    </span>
+
+                    <p class="sigac-auth-footer-copyright">
+                        &copy; {{ now()->year }} SIGAC.
+                        Todos los derechos reservados.
+                    </p>
+                </div>
+
+            </div>
+
+            <nav class="d-flex flex-wrap
+                justify-content-center align-items-center gap-3"
+                aria-label="Navegación del pie de página">
+
+                <a href="{{ route('inicio') }}">
+                    <i class="bi bi-house-door me-1" aria-hidden="true"></i>
+                    Volver al inicio
                 </a>
 
             </nav>
 
         </div>
+
     </div>
+
 </footer>

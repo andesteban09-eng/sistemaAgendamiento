@@ -31,5 +31,8 @@
 {{-- Tablas y filtros --}}
 <link rel="stylesheet" href="{{ asset('css/tablas.css') }}">
 
+{{-- Componentes del portal público --}}
+<link rel="stylesheet" href="{{ asset('css/portal.css') }}">
+
 {{-- Protección del historial y restauración de páginas --}}
 <script src="{{ asset('js/session-security.js') }}"></script>

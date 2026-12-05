@@ -5,8 +5,6 @@
 
     @include('partials.head')
 
-    <link rel="stylesheet" href="{{ asset('css/footer.css') }}">
-
     <link rel="stylesheet" href="{{ asset('css/dashboard.css') }}">
 
     <link rel="stylesheet" href="{{ asset('css/profile.css') }}">

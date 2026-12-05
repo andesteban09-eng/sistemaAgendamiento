@@ -90,9 +90,6 @@ body {
         padding: 0.5rem 0;
     }
 
-    .navbar-brand img {
-        max-height: auto;
-    }
 }
 .navbar-brand img {
     max-height: 55px;
