@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureApiAccountIsActive;
+use App\Http\Middleware\EnsurePatientProfileIsComplete;
 use App\Http\Middleware\EnsureWebAccountIsActive;
 use App\Http\Middleware\PreventBackHistory;
 use App\Http\Middleware\RoleMiddleware;
@@ -39,6 +40,9 @@ return Application::configure(
 
             'api.account.active' =>
             EnsureApiAccountIsActive::class,
+
+            'patient.profile.complete' =>
+            EnsurePatientProfileIsComplete::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

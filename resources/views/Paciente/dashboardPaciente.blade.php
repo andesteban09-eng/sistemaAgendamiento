@@ -24,11 +24,26 @@
         @endif
 
         @unless ($paciente)
-            <x-sigac.alert variant="warning" title="Perfil de paciente no disponible">
+            <x-sigac.alert
+                variant="warning"
+                title="Completa tu perfil de paciente"
+            >
 
-                Tu cuenta todavía no tiene un perfil de paciente asociado.
-                Si tienes dificultades para agendar una cita,
-                comunícate con el administrador.
+                Tu cuenta está registrada y verificada.
+                Completa tu información personal para
+                comenzar a agendar citas.
+
+                <div class="mt-2">
+
+                    <a href="{{ route('profile') }}"
+                        class="btn sigac-btn-primary">
+
+                        <i class="bi bi-person-vcard me-1"></i>
+                        Completar mi perfil
+
+                    </a>
+
+                </div>
 
             </x-sigac.alert>
         @endunless

@@ -404,17 +404,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get(
             'Paciente/citas/create',
             [CitaController::class, 'create']
-        )->name('Paciente.citas.create');
+        )->middleware('patient.profile.complete')->name('Paciente.citas.create');
 
         Route::get(
             'paciente/citas/horarios/{idservicio}',
             [CitaController::class, 'horarios']
-        )->name('Paciente.citas.horarios');
+        )->middleware('patient.profile.complete')->name('Paciente.citas.horarios');
 
         Route::post(
             'Paciente/citas',
             [CitaController::class, 'store']
-        )->name('Paciente.citas.store');
+        )->middleware('patient.profile.complete')->name('Paciente.citas.store');
 
         Route::get(
             'Paciente/citas/{cita}/edit',
