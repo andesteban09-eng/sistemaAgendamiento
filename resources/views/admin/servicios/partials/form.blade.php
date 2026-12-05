@@ -1,9 +1,5 @@
 @php
     $esEdicion = $servicio !== null;
-    $campoTipo = $esEdicion ? 'IDTIPOSERVICIO' : 'idtiposervicio';
-    $campoNombre = $esEdicion ? 'NOMBRE' : 'nombre';
-    $campoPrecio = $esEdicion ? 'PRECIO' : 'precio';
-    $campoPrerrequisitos = $esEdicion ? 'PREREQUISITOS' : 'prerequisitos';
 @endphp
 
 {{-- Información del servicio --}}
@@ -16,12 +12,12 @@
 
         <div class="sigac-form-full">
 
-            <label for="{{ $campoTipo }}" class="form-label">
+            <label for="idtiposervicio" class="form-label">
                 Tipo de servicio <span class="text-danger">*</span>
             </label>
 
-            <select name="{{ $campoTipo }}" id="{{ $campoTipo }}"
-                class="form-select @error($campoTipo) is-invalid @enderror" required>
+            <select name="idtiposervicio" id="idtiposervicio"
+                class="form-select @error('idtiposervicio') is-invalid @enderror" required>
 
                 @unless ($esEdicion)
                     <option value="">
@@ -30,7 +26,7 @@
                 @endunless
 
                 @foreach ($tiposServicio as $tipo)
-                    <option value="{{ $tipo->idtiposervicio }}" @selected(old($campoTipo, $servicio?->idtiposervicio) == $tipo->idtiposervicio)>
+                    <option value="{{ $tipo->idtiposervicio }}" @selected(old('idtiposervicio', $servicio?->idtiposervicio) == $tipo->idtiposervicio)>
 
                         {{ $tipo->nombre }}
 
@@ -39,7 +35,7 @@
 
             </select>
 
-            @error($campoTipo)
+            @error('idtiposervicio')
                 <div class="invalid-feedback">{{ $message }}</div>
             @enderror
 
@@ -49,15 +45,15 @@
 
         <div>
 
-            <label for="{{ $campoNombre }}" class="form-label">
+            <label for="nombre" class="form-label">
                 Nombre del servicio <span class="text-danger">*</span>
             </label>
 
-            <input type="text" name="{{ $campoNombre }}" id="{{ $campoNombre }}"
-                class="form-control @error($campoNombre) is-invalid @enderror"
-                value="{{ old($campoNombre, $servicio?->nombre) }}" maxlength="80" required>
+            <input type="text" name="nombre" id="nombre"
+                class="form-control @error('nombre') is-invalid @enderror"
+                value="{{ old('nombre', $servicio?->nombre) }}" maxlength="80" required>
 
-            @error($campoNombre)
+            @error('nombre')
                 <div class="invalid-feedback">{{ $message }}</div>
             @enderror
 
@@ -67,7 +63,7 @@
 
         <div>
 
-            <label for="{{ $campoPrecio }}" class="form-label">
+            <label for="precio" class="form-label">
                 Precio <span class="text-danger">*</span>
             </label>
 
@@ -75,11 +71,11 @@
 
                 <span class="input-group-text">$</span>
 
-                <input type="number" name="{{ $campoPrecio }}" id="{{ $campoPrecio }}"
-                    class="form-control @error($campoPrecio) is-invalid @enderror"
-                    value="{{ old($campoPrecio, $servicio?->precio) }}" min="0" step="0.01" required>
+                <input type="number" name="precio" id="precio"
+                    class="form-control @error('precio') is-invalid @enderror"
+                    value="{{ old('precio', $servicio?->precio) }}" min="0" step="0.01" required>
 
-                @error($campoPrecio)
+                @error('precio')
                     <div class="invalid-feedback">{{ $message }}</div>
                 @enderror
 
@@ -95,23 +91,23 @@
 
         <div class="sigac-form-full">
 
-            <label for="{{ $campoPrerrequisitos }}" class="form-label">
+            <label for="prerequisitos" class="form-label">
                 Prerrequisitos
             </label>
 
-            <textarea name="{{ $campoPrerrequisitos }}" id="{{ $campoPrerrequisitos }}"
-                class="form-control @error($campoPrerrequisitos) is-invalid @enderror" rows="4"
-                placeholder="Indique los requisitos necesarios para realizar el servicio...">{{ old($campoPrerrequisitos, $servicio?->prerequisitos) }}</textarea>
+            <textarea name="prerequisitos" id="prerequisitos" class="form-control @error('prerequisitos') is-invalid @enderror"
+                rows="4" placeholder="Indique los requisitos necesarios para realizar el servicio...">{{ old('prerequisitos', $servicio?->prerequisitos) }}</textarea>
 
             <div class="form-text">
                 Especifica las condiciones previas necesarias para prestar el servicio, si aplica.
             </div>
 
-            @error($campoPrerrequisitos)
+            @error('prerequisitos')
                 <div class="invalid-feedback">{{ $message }}</div>
             @enderror
 
         </div>
 
     </div>
+
 </x-sigac.card>
