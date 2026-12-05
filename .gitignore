@@ -27,3 +27,9 @@ Homestead.yaml
 Thumbs.db
 /storage/framework/lsp-*.php
 
+# Docker
+/.env.docker
+/.env.docker.*
+!/.env.docker.example
+/docker/php/oracle/*.zip
+

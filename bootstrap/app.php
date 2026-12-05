@@ -23,9 +23,8 @@ return Application::configure(
     ->withMiddleware(function (Middleware $middleware) {
 
         $middleware->trustProxies(
-            at: ['127.0.0.1'],
-            headers: Request::HEADER_X_FORWARDED_FOR
-                | Request::HEADER_X_FORWARDED_PROTO,
+            at: ['127.0.0.1', '172.18.0.1'],
+            headers: Request::HEADER_X_FORWARDED_PROTO,
         );
 
         $middleware->prepend(SecurityHeaders::class);

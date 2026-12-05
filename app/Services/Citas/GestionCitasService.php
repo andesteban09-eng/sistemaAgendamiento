@@ -2,12 +2,16 @@
 
 namespace App\Services\Citas;
 
+use App\Jobs\EnviarNotificacionCitaAgendada;
+use App\Jobs\EnviarNotificacionCitaReprogramada;
 use App\Models\Agenda;
 use App\Models\Cita;
 use App\Models\Paciente;
 use App\Services\Sedes\BloqueoSedesService;
 use App\Services\Profesionales\BloqueoProfesionalesService;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 use RuntimeException;
 
 class GestionCitasService
@@ -98,7 +102,9 @@ class GestionCitasService
                 );
             }
 
-            return Cita::create([
+            $this->verificarInfraestructuraCola();
+
+            $cita = Cita::create([
                 'idpaciente' => $paciente->idpaciente,
                 'idtiposervicio' => $servicio->idtiposervicio,
                 'idhorariodispo' => $agenda->idhorariodispo,
@@ -110,6 +116,10 @@ class GestionCitasService
                 'estadocita' => Cita::ESTADO_PENDIENTE,
                 'numreprogramaciones' => 0,
             ]);
+
+            $this->encolarNotificacionesAgendamiento($cita);
+
+            return $cita;
         }, 3);
     }
 
@@ -288,6 +298,15 @@ class GestionCitasService
                 );
             }
 
+            $this->verificarInfraestructuraCola();
+            $anterior = [
+                'fecha' => $citaActual->fechaHoraInicio()->format('d/m/Y'),
+                'hora' => $citaActual->fechaHoraInicio()->format('g:i A'),
+                'sede' => $sedes->get((int) $agendaOriginal->idsede)?->nombre ?? 'Sede no disponible',
+            ];
+            $idAnterior = (int) $agendaOriginal->idprofesionalsalud;
+            $idNuevo = (int) $agenda->idprofesionalsalud;
+
             $citaActual->update([
                 'idhorariodispo' => $agenda->idhorariodispo,
                 'fechacita' => $fechacita,
@@ -295,6 +314,23 @@ class GestionCitasService
                 'numreprogramaciones' =>
                 (int) $citaActual->numreprogramaciones + 1,
             ]);
+
+            $destinatarios = ['paciente' => null, 'profesional' => $idNuevo];
+            if ($idAnterior !== $idNuevo) {
+                $destinatarios['retirada'] = $idAnterior;
+            }
+
+            foreach ($destinatarios as $tipo => $idprofesional) {
+                Bus::dispatch((new EnviarNotificacionCitaReprogramada(
+                    (int) $citaActual->idcita,
+                    (int) $agenda->idhorariodispo,
+                    (int) $citaActual->numreprogramaciones,
+                    $tipo,
+                    $idprofesional,
+                    $anterior,
+                    $idAnterior !== $idNuevo
+                ))->onConnection('database')->onQueue('notificaciones')->beforeCommit());
+            }
         }, 3);
     }
 
@@ -344,6 +380,44 @@ class GestionCitasService
         return now('America/Bogota')->lte(
             $cita->fechaHoraInicio()->subHours(24)
         );
+    }
+
+    private function verificarInfraestructuraCola(): void
+    {
+        $conexionPredeterminada = DB::getDefaultConnection();
+        $conexionCola = config('queue.connections.database.connection')
+            ?: $conexionPredeterminada;
+
+        if (
+            DB::transactionLevel() === 0
+            || config('queue.connections.database.driver') !== 'database'
+            || $conexionCola !== $conexionPredeterminada
+        ) {
+            throw new LogicException(
+                'La cola de notificaciones debe utilizar la misma '
+                    . 'conexión de base de datos que el agendamiento.'
+            );
+        }
+    }
+
+    private function encolarNotificacionesAgendamiento(Cita $cita): void
+    {
+        foreach ([
+            EnviarNotificacionCitaAgendada::DESTINATARIO_PACIENTE,
+            EnviarNotificacionCitaAgendada::DESTINATARIO_PROFESIONAL,
+        ] as $destinatario) {
+            $job = new EnviarNotificacionCitaAgendada(
+                (int) $cita->idcita,
+                (int) $cita->idhorariodispo,
+                $destinatario
+            );
+
+            Bus::dispatch(
+                $job->onConnection('database')
+                    ->onQueue('notificaciones')
+                    ->beforeCommit()
+            );
+        }
     }
 
     private function obtenerAgenda(

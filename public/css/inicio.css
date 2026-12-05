@@ -97,7 +97,6 @@
     font-weight: 700;
     line-height: 1.15;
     margin: 0.75rem 0;
-    text-wrap: balance;
 }
 
 .sigac-inicio .inicio-copy p {
@@ -153,6 +152,7 @@
     opacity: 1;
     margin: 0 12px;
 
+    -webkit-backdrop-filter: blur(5px);
     backdrop-filter: blur(5px);
     transition: background-color 0.2s ease;
 }

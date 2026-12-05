@@ -1,0 +1,69 @@
+
+name: sigac
+
+x-laravel: &laravel
+  image: sigac-app:local
+  env_file:
+    - .env.docker
+  working_dir: /var/www/html
+  restart: unless-stopped
+  networks:
+    - sigac-network
+  volumes:
+    - sigac-storage:/var/www/html/storage
+
+services:
+
+  app:
+    <<: *laravel
+    command: ["php-fpm"]
+    expose:
+      - "9000"
+
+  nginx:
+    image: sigac-nginx:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8082:80"
+    depends_on:
+      - app
+    networks:
+      - sigac-network
+
+  worker:
+    <<: *laravel
+    user: www-data
+    init: true
+    profiles:
+      - background
+    command:
+      - php
+      - artisan
+      - queue:work
+      - database
+      - --queue=notificaciones
+      - --tries=3
+      - --timeout=30
+      - --sleep=3
+      - --max-time=3600
+      - -v
+    stop_grace_period: 60s
+
+  scheduler:
+    <<: *laravel
+    user: www-data
+    init: true
+    profiles:
+      - background
+    command:
+      - php
+      - artisan
+      - schedule:work
+    stop_grace_period: 60s
+
+networks:
+  sigac-network:
+    driver: bridge
+
+volumes:
+  sigac-storage:
