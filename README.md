@@ -695,6 +695,19 @@ Estas iniciativas no son funcionalidades terminadas ni forman parte de una ofert
 
 La documentación técnica y académica se organiza en [`docs/`](docs/). Comprende o contempla ingeniería de requisitos, casos de uso, modelos de datos, diagramas UML, reglas de negocio, decisiones técnicas, pruebas y manuales de operación. Debe mantenerse sincronizada con el código.
 
+### Historias de usuario y gestión del proyecto
+
+Los siguientes recursos complementan la documentación académica de SIGAC y permiten consultar las historias de usuario y su organización en el tablero Kanban.
+
+| Recurso | Descripción | Enlace |
+|---|---|---|
+| Historias de usuario | Documentación de las historias de usuario del proyecto. | [Consultar documento en Google Docs](https://docs.google.com/document/d/1AsjReJVGb4vNMA1FZHmlLfTLKmNI_4RR/edit?rtpof=true&tab=t.0) |
+| Tablero Kanban | Tablero de gestión y seguimiento de las historias de usuario en Miro. | [Consultar tablero Kanban en Miro](https://miro.com/app/board/uXjVELvE43Y=/) |
+
+El acceso a estos recursos está sujeto a los permisos configurados en cada plataforma.
+
+### Versionamiento y autoría
+
 El proyecto utiliza Git y GitHub para registrar cambios y revisar integraciones. Se recomienda conservar commits coherentes, evitar archivos sensibles y verificar las modificaciones antes de integrarlas en `main`.
 
 **Desarrollador:** Andersson Esteban Peña Romero.
