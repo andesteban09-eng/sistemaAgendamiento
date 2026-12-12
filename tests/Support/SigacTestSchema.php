@@ -236,4 +236,39 @@ final class SigacTestSchema
             $table->string('consultorio', 45);
         });
     }
+    public static function createCitas(): void
+    {
+        self::createDisponibilidad();
+
+        Schema::create('cita', function (Blueprint $table) {
+            $table->id('idcita');
+
+            $table->foreignId('idpaciente')
+                ->constrained('paciente', 'idpaciente');
+
+            $table->foreignId('idtiposervicio')
+                ->constrained('tiposervicio', 'idtiposervicio');
+
+            $table->foreignId('idservicio')
+                ->constrained('servicio', 'idservicio');
+
+            $table->foreignId('idhorariodispo')
+                ->constrained('agenda', 'idhorariodispo');
+
+            $table->dateTime('fechacita');
+
+            $table->string('detalle', 100)->nullable();
+
+            $table->enum('estadocita', [
+                'Pendiente',
+                'Confirmada',
+                'Realizada',
+                'Cancelada',
+                'NoAsistio',
+            ])->default('Pendiente');
+
+            $table->unsignedInteger('numreprogramaciones')
+                ->default(0);
+        });
+    }
 }

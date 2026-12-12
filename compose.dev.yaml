@@ -1,0 +1,39 @@
+x-laravel-watch: &laravel-watch
+  watch:
+    - action: sync+restart
+      path: ./app
+      target: /var/www/html/app
+
+    - action: sync+restart
+      path: ./routes
+      target: /var/www/html/routes
+
+    - action: sync+restart
+      path: ./config
+      target: /var/www/html/config
+
+    - action: sync+restart
+      path: ./bootstrap/app.php
+      target: /var/www/html/bootstrap/app.php
+
+    - action: sync
+      path: ./resources/views
+      target: /var/www/html/resources/views
+
+    - action: sync+restart
+      path: ./database
+      target: /var/www/html/database
+      ignore:
+        - "*.sqlite*"
+        - "**/*.sql"
+        - "**/*.dmp"
+
+services:
+  app:
+    develop: *laravel-watch
+
+  worker:
+    develop: *laravel-watch
+
+  scheduler:
+    develop: *laravel-watch
