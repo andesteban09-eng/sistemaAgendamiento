@@ -4,10 +4,12 @@ namespace App\Jobs;
 
 use App\Models\Cita;
 use App\Notifications\CitaCanceladaNotification;
+use App\Services\Notificaciones\NotificacionesCitasService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
@@ -19,9 +21,38 @@ class EnviarNotificacionCitaCancelada implements ShouldQueue
 
     public int $timeout = 30;
 
+    public readonly string $motivo;
+
+    public readonly string $destinatario;
+
     public function __construct(
-        public readonly int $idcita
-    ) {}
+        public readonly int $idcita,
+        string $motivo = CitaCanceladaNotification::MOTIVO_DISPONIBILIDAD,
+        string $destinatario = 'paciente'
+    ) {
+        if (! in_array($destinatario, [
+            'paciente',
+            'profesional',
+        ], true)) {
+            throw new InvalidArgumentException(
+                'El destinatario de la cancelación no es válido.'
+            );
+        }
+
+        if (! in_array($motivo, [
+            CitaCanceladaNotification::MOTIVO_PACIENTE,
+            CitaCanceladaNotification::MOTIVO_SEDE,
+            CitaCanceladaNotification::MOTIVO_PROFESIONAL,
+            CitaCanceladaNotification::MOTIVO_DISPONIBILIDAD,
+        ], true)) {
+            throw new InvalidArgumentException(
+                'El motivo de cancelación no es válido.'
+            );
+        }
+
+        $this->motivo = $motivo;
+        $this->destinatario = $destinatario;
+    }
 
     public function backoff(): array
     {
@@ -30,9 +61,20 @@ class EnviarNotificacionCitaCancelada implements ShouldQueue
 
     public function handle(): void
     {
+        $notificaciones = app(
+            NotificacionesCitasService::class
+        );
+
+        $motivo = $this->motivo
+            ?? CitaCanceladaNotification::MOTIVO_DISPONIBILIDAD;
+
+        $destinatario = $this->destinatario
+            ?? 'paciente';
+
         $cita = Cita::query()
             ->with([
                 'paciente.user',
+                'agenda.profesional.user',
                 'agenda.sede',
             ])
             ->find($this->idcita);
@@ -44,20 +86,23 @@ class EnviarNotificacionCitaCancelada implements ShouldQueue
             return;
         }
 
-        $usuario = $cita->paciente?->user;
+        $usuario = $notificaciones->destinatario(
+            $cita,
+            $destinatario
+        );
 
         if (
-            $usuario === null
-            || !$usuario->hasVerifiedEmail()
-            || !filter_var(
-                $usuario->email,
-                FILTER_VALIDATE_EMAIL
+            ! $notificaciones->destinatarioHabilitado(
+                $usuario,
+                $destinatario
             )
+            || ! $notificaciones->correoValido($usuario)
         ) {
             Log::warning(
-                'No existe un destinatario verificado para la cita cancelada.',
+                'No existe un destinatario habilitado para la cita cancelada.',
                 [
                     'idcita' => $this->idcita,
+                    'destinatario' => $destinatario,
                 ]
             );
 
@@ -69,15 +114,10 @@ class EnviarNotificacionCitaCancelada implements ShouldQueue
                 'mail',
                 $usuario->email
             )->notify(
-                new CitaCanceladaNotification(
-                    idcita: $this->idcita,
-                    nombre: $usuario->name,
-                    fecha: $cita->fechaHoraInicio()
-                        ->format('d/m/Y'),
-                    hora: $cita->fechaHoraInicio()
-                        ->format('g:i A'),
-                    sede: $cita->agenda?->sede?->nombre
-                        ?? 'Sede no disponible'
+                $notificaciones->cancelada(
+                    $cita,
+                    $usuario,
+                    $motivo
                 )
             );
         } catch (Throwable) {
@@ -93,6 +133,7 @@ class EnviarNotificacionCitaCancelada implements ShouldQueue
             'Se agotaron los intentos de notificación de cancelación.',
             [
                 'idcita' => $this->idcita,
+                'destinatario' => $this->destinatario ?? 'paciente',
             ]
         );
     }

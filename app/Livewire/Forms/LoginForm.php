@@ -2,42 +2,57 @@
 
 namespace App\Livewire\Forms;
 
+use App\Rules\PasswordPolicy;
+use App\Services\Security\AuthenticationService;
 use Illuminate\Auth\Events\Lockout;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Livewire\Attributes\Validate;
-use Illuminate\Http\Request;
 use Livewire\Form;
 
 class LoginForm extends Form
 {
-    #[Validate('required|string|email')]
     public string $email = '';
 
-    #[Validate('required|string')]
     public string $password = '';
 
-    #[Validate('boolean')]
     public bool $remember = false;
+
+    protected function rules(): array
+    {
+        return [
+            'email' => [
+                'bail',
+                'required',
+                'string',
+                'email',
+                'max:255',
+            ],
+
+            'password' => PasswordPolicy::credentialsRules(),
+
+            'remember' => ['boolean'],
+        ];
+    }
 
     /**
      * Attempt to authenticate the request's credentials.
      *
      * @throws ValidationException
      */
-
     public function authenticate(): void
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::attempt([
-            'email' => $this->email,
-            'password' => $this->password,
-            'estado' => 'activo',
-        ], $this->remember)) {
+        $authenticated = app(
+            AuthenticationService::class
+        )->attemptWeb(
+            $this->email,
+            $this->password,
+            $this->remember
+        );
 
+        if (! $authenticated) {
             RateLimiter::hit($this->throttleKey(), 60);
 
             throw ValidationException::withMessages([
@@ -47,7 +62,6 @@ class LoginForm extends Form
 
         RateLimiter::clear($this->throttleKey());
     }
-
 
     /**
      * Ensure the authentication request is not rate limited.
@@ -75,6 +89,6 @@ class LoginForm extends Form
      */
     protected function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->email) . '|' . request()->ip());
+        return Str::transliterate(Str::lower($this->email).'|'.request()->ip());
     }
 }

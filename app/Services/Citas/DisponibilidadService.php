@@ -2,6 +2,7 @@
 
 namespace App\Services\Citas;
 
+use App\Exceptions\AgendamientoException;
 use App\Models\Agenda;
 use App\Models\Cita;
 use App\Models\Servicio;
@@ -9,9 +10,9 @@ use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
-use RuntimeException;
 use Illuminate\Support\Facades\DB;
 use LogicException;
+use RuntimeException;
 
 class DisponibilidadService
 {
@@ -64,24 +65,56 @@ class DisponibilidadService
 
         $operador = $inclusivo ? '>=' : '>';
 
+        $esSqlite = $query->getModel()
+            ->getConnection()
+            ->getDriverName() === 'sqlite';
+
         return $query->where(function ($query) use (
             $limite,
             $segundos,
-            $operador
+            $operador,
+            $esSqlite
         ) {
-            $query->where(
-                'fecha',
-                '>',
-                $limite->toDateString()
-            )->orWhere(function ($query) use (
+            if ($esSqlite) {
+                $query->whereDate(
+                    'fecha',
+                    '>',
+                    $limite->toDateString()
+                );
+            } else {
+                $query->where(
+                    'fecha',
+                    '>',
+                    $limite->toDateString()
+                );
+            }
+
+            $query->orWhere(function ($query) use (
                 $limite,
                 $segundos,
-                $operador
+                $operador,
+                $esSqlite
             ) {
+                if ($esSqlite) {
+                    $query->whereDate(
+                        'fecha',
+                        $limite->toDateString()
+                    );
+
+                    $query->whereRaw(
+                        "substr(horainicio, -8) {$operador} ?",
+                        [$limite->format('H:i:s')]
+                    );
+
+                    return;
+                }
+
                 $query->where(
                     'fecha',
                     $limite->toDateString()
-                )->whereRaw(
+                );
+
+                $query->whereRaw(
                     "horainicio {$operador} NUMTODSINTERVAL(?, 'SECOND')",
                     [$segundos]
                 );
@@ -98,13 +131,54 @@ class DisponibilidadService
             ->ocupaHorario()
             ->when(
                 $idcitaExcluir !== null,
-                fn($query) => $query->where(
+                fn ($query) => $query->where(
                     'idcita',
                     '!=',
                     $idcitaExcluir
                 )
             )
             ->exists();
+    }
+
+    public function pacienteTieneConflictoHorario(
+        int $idpaciente,
+        CarbonInterface $fechacita,
+        ?int $idcitaExcluir = null
+    ): bool {
+        return Cita::query()
+            ->where('idpaciente', $idpaciente)
+            ->where(
+                'fechacita',
+                $fechacita->format('Y-m-d H:i:s')
+            )
+            ->ocupaHorario()
+            ->when(
+                $idcitaExcluir !== null,
+                fn ($query) => $query->where(
+                    'idcita',
+                    '!=',
+                    $idcitaExcluir
+                )
+            )
+            ->exists();
+    }
+
+    public function verificarDisponibilidadPaciente(
+        int $idpaciente,
+        CarbonInterface $fechacita,
+        ?int $idcitaExcluir = null
+    ): void {
+        if ($this->pacienteTieneConflictoHorario(
+            $idpaciente,
+            $fechacita,
+            $idcitaExcluir
+        )) {
+            throw new AgendamientoException(
+                'El paciente ya tiene una cita programada '
+                    .'para la fecha y hora seleccionadas.',
+                'PATIENT_SCHEDULE_CONFLICT'
+            );
+        }
     }
 
     public function obtenerFechaHora(
@@ -138,21 +212,42 @@ class DisponibilidadService
     public function consultarHorarios(
         int $idservicio,
         CarbonInterface $limite,
-        bool $inclusivo = false
+        bool $inclusivo = false,
+        ?CarbonInterface $hasta = null,
+        ?int $idsede = null,
+        ?int $idpaciente = null,
+        ?int $idcitaExcluir = null
     ): Collection {
         if (! $this->obtenerServicioActivo($idservicio)) {
-            return new Collection();
+            return new Collection;
         }
 
         $query = $this->consultaHorariosHabilitados(
             $idservicio
         );
 
-        return $this->aplicarLimiteTemporal(
+        $horarios = $this->aplicarLimiteTemporal(
             $query,
             $limite,
             $inclusivo
         )
+            ->when(
+                $hasta !== null,
+                fn ($query) => $query->where(
+                    'fecha',
+                    '<',
+                    $hasta->copy()->addDay()
+                        ->startOfDay()
+                        ->toDateString()
+                )
+            )
+            ->when(
+                $idsede !== null,
+                fn ($query) => $query->where(
+                    'idsede',
+                    $idsede
+                )
+            )
             ->whereDoesntHave('cita', function ($query) {
                 $query->ocupaHorario();
             })
@@ -162,16 +257,31 @@ class DisponibilidadService
             ])
             ->orderBy('fecha')
             ->orderBy('horainicio')
+            ->orderBy('idhorariodispo')
             ->get();
+
+        if ($idpaciente === null) {
+            return $horarios;
+        }
+
+        return $this->excluirConflictosPaciente(
+            $horarios,
+            $idpaciente,
+            $limite,
+            $hasta,
+            $idcitaExcluir
+        );
     }
 
     public function consultarHorariosReprogramacion(
         Cita $cita
     ): Collection {
         $horarios = $this->consultarHorarios(
-            (int) $cita->idservicio,
-            now('America/Bogota')->addHours(24),
-            true
+            idservicio: (int) $cita->idservicio,
+            limite: now('America/Bogota')->addHours(24),
+            inclusivo: true,
+            idpaciente: (int) $cita->idpaciente,
+            idcitaExcluir: (int) $cita->idcita
         );
 
         $horarioOriginal = Agenda::query()
@@ -193,6 +303,7 @@ class DisponibilidadService
 
         return $horarios;
     }
+
     public function bloquearHorarioDisponible(
         int $idhorariodispo,
         int $idsede,
@@ -222,8 +333,9 @@ class DisponibilidadService
             ->first();
 
         if (! $agenda) {
-            throw new RuntimeException(
-                'El horario seleccionado ya no está disponible.'
+            throw new AgendamientoException(
+                'El horario seleccionado ya no está disponible.',
+                'SCHEDULE_UNAVAILABLE'
             );
         }
 
@@ -231,11 +343,65 @@ class DisponibilidadService
             (int) $agenda->idhorariodispo,
             $idcitaExcluir
         )) {
-            throw new RuntimeException(
-                'El horario seleccionado ya no está disponible.'
+            throw new AgendamientoException(
+                'El horario seleccionado ya no está disponible.',
+                'SCHEDULE_UNAVAILABLE'
             );
         }
 
         return $agenda;
+    }
+
+    private function excluirConflictosPaciente(
+        Collection $horarios,
+        int $idpaciente,
+        CarbonInterface $limite,
+        ?CarbonInterface $hasta = null,
+        ?int $idcitaExcluir = null
+    ): Collection {
+        if ($horarios->isEmpty()) {
+            return $horarios;
+        }
+
+        $fechasOcupadas = Cita::query()
+            ->where('idpaciente', $idpaciente)
+            ->ocupaHorario()
+            ->where(
+                'fechacita',
+                '>=',
+                $limite->format('Y-m-d H:i:s')
+            )
+            ->when(
+                $hasta !== null,
+                fn ($query) => $query->where(
+                    'fechacita',
+                    '<',
+                    $hasta->copy()->addDay()
+                        ->startOfDay()
+                        ->format('Y-m-d H:i:s')
+                )
+            )
+            ->when(
+                $idcitaExcluir !== null,
+                fn ($query) => $query->where(
+                    'idcita',
+                    '!=',
+                    $idcitaExcluir
+                )
+            )
+            ->get(['fechacita'])
+            ->mapWithKeys(fn (Cita $cita) => [
+                $cita->fechaHoraInicio()
+                    ->format('Y-m-d H:i:s') => true,
+            ]);
+
+        return $horarios
+            ->reject(
+                fn (Agenda $agenda) => $fechasOcupadas->has(
+                    $this->obtenerFechaHora($agenda)
+                        ->format('Y-m-d H:i:s')
+                )
+            )
+            ->values();
     }
 }

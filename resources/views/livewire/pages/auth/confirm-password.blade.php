@@ -1,36 +1,33 @@
 <?php
 
+use App\Models\User;
+use App\Services\Security\AuthenticationService;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
 new #[Layout('layouts.guest')] class extends Component {
     public string $password = '';
 
-    /**
-     * Confirm the current user's password.
-     */
     public function confirmPassword(): void
     {
-        $this->validate([
-            'password' => ['required', 'string'],
-        ]);
+        $this->resetValidation();
 
-        if (
-            !Auth::guard('web')->validate([
-                'email' => Auth::user()->email,
-                'password' => $this->password,
-            ])
-        ) {
-            throw ValidationException::withMessages([
-                'password' => __('auth.password'),
+        try {
+            $user = Auth::user();
+
+            abort_unless($user instanceof User, 403);
+
+            app(AuthenticationService::class)->confirmPassword($user, $this->password);
+
+            session([
+                'auth.password_confirmed_at' => time(),
             ]);
+
+            $this->redirectIntended(default: route('dashboard', absolute: false), navigate: true);
+        } finally {
+            $this->reset('password');
         }
-
-        session(['auth.password_confirmed_at' => time()]);
-
-        $this->redirectIntended(default: route('dashboard', absolute: false), navigate: true);
     }
 }; ?>
 

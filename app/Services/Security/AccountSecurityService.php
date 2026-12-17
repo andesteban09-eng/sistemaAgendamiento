@@ -3,7 +3,13 @@
 namespace App\Services\Security;
 
 use App\Models\User;
+use App\Rules\PasswordPolicy;
+use App\Rules\UserDataRules;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use LogicException;
 use RuntimeException;
 
 class AccountSecurityService
@@ -57,10 +63,10 @@ class AccountSecurityService
 
             $lockedUser->estado = $newState;
 
-            if (!$lockedUser->save()) {
+            if (! $lockedUser->save()) {
                 throw new RuntimeException(
                     'No fue posible actualizar '
-                        . 'el estado de la cuenta.'
+                        .'el estado de la cuenta.'
                 );
             }
 
@@ -101,11 +107,109 @@ class AccountSecurityService
             ? 'Activo'
             : 'Inactivo';
 
-        if (!$patient->save()) {
+        if (! $patient->save()) {
             throw new RuntimeException(
                 'No fue posible sincronizar '
-                    . 'el estado del paciente.'
+                    .'el estado del paciente.'
             );
+        }
+    }
+
+    public function createAccount(
+        array $data,
+        string $role
+    ): User {
+        $validated = Validator::make(
+            [
+                ...$data,
+                'rol' => $role,
+            ],
+            [
+                ...UserDataRules::names(),
+
+                'email' => UserDataRules::email(),
+
+                'password' => PasswordPolicy::newPasswordRules(),
+
+                'rol' => [
+                    'required',
+                    Rule::in([
+                        'paciente',
+                        'auxiliar',
+                        'profesional',
+                    ]),
+                ],
+            ]
+        )->validate();
+
+        return User::create([
+            'name' => $validated['name'],
+            'last_name' => $validated['last_name'],
+            'email' => $validated['email'],
+            'password' => Hash::make(
+                $validated['password']
+            ),
+            'rol' => $validated['rol'],
+            'estado' => 'activo',
+        ]);
+    }
+
+    public function updateAccount(
+        User $lockedUser,
+        array $data
+    ): void {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException(
+                'La actualización de la cuenta requiere '
+                    .'una transacción activa.'
+            );
+        }
+
+        $validated = Validator::make(
+            $data,
+            [
+                ...UserDataRules::names(),
+
+                'email' => UserDataRules::email(),
+
+                'password' => PasswordPolicy::newPasswordRules(false),
+            ]
+        )->validate();
+
+        $lockedUser->fill([
+            'name' => $validated['name'],
+            'last_name' => $validated['last_name'],
+            'email' => $validated['email'],
+        ]);
+
+        $emailChanged = $lockedUser->isDirty('email');
+
+        $password = $validated['password'] ?? null;
+
+        $passwordChanged =
+            $password !== null
+            && $password !== ''
+            && ! Hash::check(
+                $password,
+                $lockedUser->password
+            );
+
+        if ($emailChanged) {
+            $lockedUser->email_verified_at = null;
+        }
+
+        if ($passwordChanged) {
+            $lockedUser->password = Hash::make($password);
+        }
+
+        if (! $lockedUser->save()) {
+            throw new RuntimeException(
+                'No fue posible actualizar la cuenta.'
+            );
+        }
+
+        if ($emailChanged || $passwordChanged) {
+            $this->credentials->revoke($lockedUser);
         }
     }
 }

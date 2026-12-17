@@ -7,7 +7,7 @@
             <div class="col-12 col-lg-6">
 
                 <div class="sigac-footer-brand">
-                    <img src="{{ asset('img/favicon.png') }}" alt="">
+                   <img src="{{ asset('img/favicon.png') }}?v2" alt="" type="image/x-icon">
 
                     <div>
                         <span class="sigac-footer-name">

@@ -2,14 +2,14 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Builder;
-use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Cita extends Model
 {
-
     public const ESTADO_PENDIENTE = 'Pendiente';
 
     public const ESTADO_CONFIRMADA = 'Confirmada';
@@ -77,6 +77,7 @@ class Cita extends Model
             'idtiposervicio'
         );
     }
+
     public function fechaHoraInicio(): Carbon
     {
         return Carbon::parse(
@@ -91,6 +92,15 @@ class Cita extends Model
             'estadocita',
             '!=',
             self::ESTADO_CANCELADA
+        );
+    }
+
+    public function recordatorios(): HasMany
+    {
+        return $this->hasMany(
+            RecordatorioCita::class,
+            'idcita',
+            'idcita'
         );
     }
 }

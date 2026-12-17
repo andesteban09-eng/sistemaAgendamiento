@@ -40,4 +40,9 @@ return [
         'inboxId' => env('MAILTRAP_INBOX_ID'),
     ],
 
+    'firebase' => [
+        'project_id' => env('FCM_PROJECT_ID'),
+        'credentials' => env('GOOGLE_APPLICATION_CREDENTIALS'),
+    ],
+
 ];

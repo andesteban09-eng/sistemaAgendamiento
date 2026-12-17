@@ -2,10 +2,10 @@
 
 namespace App\Providers;
 
-use Illuminate\Support\ServiceProvider;
 use Illuminate\Cache\RateLimiting\Limit;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,7 +19,7 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimiter::for('api-public', function (Request $request) {
             return Limit::perMinute(60)
-                ->by('public-ip:' . $request->ip());
+                ->by('public-ip:'.$request->ip());
         });
 
         RateLimiter::for('api-authentication', function (Request $request) {
@@ -31,19 +31,27 @@ class AppServiceProvider extends ServiceProvider
 
             return [
                 Limit::perMinute(30)
-                    ->by('auth-ip:' . $request->ip()),
+                    ->by('auth-ip:'.$request->ip()),
 
                 Limit::perMinute(5)
-                    ->by('auth-email:' . $email . '|' . $request->ip()),
+                    ->by('auth-email:'.$email.'|'.$request->ip()),
             ];
         });
 
         RateLimiter::for('api-authenticated', function (Request $request) {
             return Limit::perMinute(60)->by(
                 $request->user()
-                    ? 'api-user:' . $request->user()->getAuthIdentifier()
-                    : 'api-ip:' . $request->ip()
+                    ? 'api-user:'.$request->user()->getAuthIdentifier()
+                    : 'api-ip:'.$request->ip()
             );
         });
+
+        RateLimiter::for(
+            'api-registration',
+            function (Request $request) {
+                return Limit::perMinute(5)
+                    ->by($request->ip());
+            }
+        );
     }
 }

@@ -3,25 +3,18 @@
 namespace App\Services\Profile;
 
 use App\Models\Paciente;
+use App\Models\ProfesionalSalud;
 use App\Models\User;
+use App\Rules\UserDataRules;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class ProfileService
 {
-    public const TIPOS_DOCUMENTO = [
-        'Cedula Ciudadania',
-        'Tarjeta Identidad',
-        'Cedula Extranjeria',
-        'Pasaporte',
-        'Registro Civil',
-        'Permiso Proteccion Temporal',
-        'Otro',
-    ];
+    public const TIPOS_DOCUMENTO = UserDataRules::TIPOS_DOCUMENTO;
 
     /**
      * Consultar el perfil del usuario.
@@ -49,77 +42,60 @@ class ProfileService
     ): User {
         try {
             return DB::transaction(function () use ($user, $data) {
+                $profesional = null;
+                $paciente = null;
+
+                // Mantener el orden de bloqueo profesional -> usuario.
+                if ($user->rol === 'profesional') {
+                    $profesional = $user->profesional()
+                        ->lockForUpdate()
+                        ->first();
+                }
+
                 $user = User::query()
                     ->lockForUpdate()
                     ->findOrFail($user->getKey());
 
                 $this->ensureAuthorized($user);
 
-                $paciente = null;
-                $profesional = null;
-
+                // Mantener el orden de bloqueo usuario -> paciente.
                 if ($user->rol === 'paciente') {
                     $paciente = $user->paciente()
                         ->lockForUpdate()
                         ->first();
                 }
 
-                if ($user->rol === 'profesional') {
-                    $profesional = $user->profesional()
-                        ->lockForUpdate()
-                        ->first();
-
-                    if ($profesional === null) {
-                        throw ValidationException::withMessages([
-                            'profile' => 'No existe un perfil profesional asociado.',
-                        ]);
-                    }
+                // Un profesional no puede crear su propio perfil.
+                if (
+                    $user->rol === 'profesional'
+                    && $profesional === null
+                ) {
+                    throw ValidationException::withMessages([
+                        'profile' => 'No tienes un perfil profesional asociado. '
+                            .'Comunícate con el administrador.',
+                    ]);
                 }
 
-                $rules = [
-                    'name' => ['required', 'string', 'max:255'],
-                    'last_name' => ['required', 'string', 'max:255'],
-                ];
-
-                if (in_array(
-                    $user->rol,
-                    ['paciente', 'profesional'],
-                    true
-                )) {
-                    $rules['telefono'] = [
-                        'required',
-                        'string',
-                        'max:20',
-                    ];
-                }
+                // Reglas comunes de información personal.
+                $rules = UserDataRules::names();
 
                 if ($user->rol === 'paciente') {
-                    $rules['direccion'] = [
-                        'required',
-                        'string',
-                        'max:150',
+                    $rules = [
+                        ...$rules,
+                        ...UserDataRules::patientContact(),
                     ];
 
-                    $rules['ciudad'] = [
-                        'required',
-                        'string',
-                        'max:60',
-                    ];
-
+                    // El documento solo se registra al completar el perfil.
                     if ($paciente === null) {
-                        $rules['tipodoc'] = [
-                            'required',
-                            'string',
-                            Rule::in(self::TIPOS_DOCUMENTO),
-                        ];
-
-                        $rules['numdoc'] = [
-                            'required',
-                            'string',
-                            'max:45',
-                            Rule::unique('paciente', 'numdoc'),
+                        $rules = [
+                            ...$rules,
+                            ...UserDataRules::patientDocument(),
                         ];
                     }
+                }
+
+                if ($user->rol === 'profesional') {
+                    $rules['telefono'] = UserDataRules::phone();
                 }
 
                 $validated = Validator::make(
@@ -127,44 +103,32 @@ class ProfileService
                     $rules
                 )->validate();
 
+                // Actualizar los datos personales de la cuenta.
                 $user->name = $validated['name'];
                 $user->last_name = $validated['last_name'];
 
-                if (!$user->save()) {
+                if (! $user->save()) {
                     throw new RuntimeException(
                         'No fue posible actualizar el usuario.'
                     );
                 }
 
+                // Reutilizar la persistencia del perfil del paciente.
                 if ($user->rol === 'paciente') {
-                    if ($paciente === null) {
-                        $paciente = new Paciente();
-
-                        $paciente->tipodoc = $validated['tipodoc'];
-                        $paciente->numdoc = $validated['numdoc'];
-                        $paciente->fecharegistro = now();
-                        $paciente->estadopaciente = 'Activo';
-                    }
-
-                    $paciente->telefono = $validated['telefono'];
-                    $paciente->direccion = $validated['direccion'];
-                    $paciente->ciudad = $validated['ciudad'];
-
-                    if (!$user->paciente()->save($paciente)) {
-                        throw new RuntimeException(
-                            'No fue posible guardar el perfil del paciente.'
-                        );
-                    }
+                    $this->savePatientProfile(
+                        $user,
+                        $paciente,
+                        $validated
+                    );
                 }
 
+                // Reutilizar la persistencia del perfil profesional.
                 if ($user->rol === 'profesional') {
-                    $profesional->telefono = $validated['telefono'];
-
-                    if (!$profesional->save()) {
-                        throw new RuntimeException(
-                            'No fue posible actualizar el profesional.'
-                        );
-                    }
+                    $this->saveProfessionalProfile(
+                        $user,
+                        $profesional,
+                        $validated
+                    );
                 }
 
                 return $this->getProfile($user);
@@ -176,6 +140,9 @@ class ProfileService
         }
     }
 
+    /**
+     * Comprobar que el usuario puede gestionar su propio perfil.
+     */
     private function ensureAuthorized(User $user): void
     {
         abort_unless(
@@ -183,5 +150,118 @@ class ProfileService
                 && $user->hasVerifiedEmail(),
             403
         );
+    }
+
+    /**
+     * Persistencia compartida del perfil del paciente.
+     *
+     * Requiere una transacción y datos previamente validados.
+     */
+    public function savePatientProfile(
+        User $user,
+        ?Paciente $profile,
+        array $data
+    ): Paciente {
+        if (
+            DB::transactionLevel() === 0
+            || $user->rol !== 'paciente'
+        ) {
+            throw new RuntimeException(
+                'Operación de perfil de paciente no permitida.'
+            );
+        }
+
+        if (
+            $profile !== null
+            && (string) $profile->idusuario !== (string) $user->id
+        ) {
+            throw new RuntimeException(
+                'El perfil no pertenece al usuario.'
+            );
+        }
+
+        if ($profile === null) {
+            $profile = new Paciente;
+
+            $profile->fecharegistro = now();
+        }
+
+        $profile->fill([
+            'telefono' => $data['telefono'],
+            'direccion' => $data['direccion'],
+            'ciudad' => $data['ciudad'],
+            'estadopaciente' => $user->estado === 'activo'
+                ? 'Activo'
+                : 'Inactivo',
+        ]);
+
+        if (array_key_exists('tipodoc', $data)) {
+            $profile->tipodoc = $data['tipodoc'];
+        }
+
+        if (array_key_exists('numdoc', $data)) {
+            $profile->numdoc = $data['numdoc'];
+        }
+
+        if (! $user->paciente()->save($profile)) {
+            throw new RuntimeException(
+                'No fue posible guardar el perfil del paciente.'
+            );
+        }
+
+        return $profile;
+    }
+
+    /**
+     * Persistencia compartida del perfil profesional.
+     *
+     * Requiere una transacción y datos previamente validados.
+     */
+    public function saveProfessionalProfile(
+        User $user,
+        ?ProfesionalSalud $profile,
+        array $data
+    ): ProfesionalSalud {
+        if (
+            DB::transactionLevel() === 0
+            || $user->rol !== 'profesional'
+        ) {
+            throw new RuntimeException(
+                'Operación de perfil profesional no permitida.'
+            );
+        }
+
+        if (
+            $profile !== null
+            && (string) $profile->idusuario !== (string) $user->id
+        ) {
+            throw new RuntimeException(
+                'El perfil no pertenece al usuario.'
+            );
+        }
+
+        if ($profile === null) {
+            $profile = new ProfesionalSalud([
+                'estadoprofesionalsalud' => ProfesionalSalud::ESTADO_ACTIVO,
+            ]);
+        }
+
+        $profile->telefono = $data['telefono'];
+
+        if (array_key_exists('tipodoc', $data)) {
+            $profile->tipodoc = $data['tipodoc'];
+        }
+
+        if (array_key_exists('numdoc', $data)) {
+            $profile->numdoc = $data['numdoc'];
+        }
+
+        if (! $user->profesional()->save($profile)) {
+            throw new RuntimeException(
+                'No fue posible guardar el perfil profesional.'
+            );
+        }
+
+        return $profile;
     }
 }

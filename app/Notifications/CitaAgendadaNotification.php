@@ -3,9 +3,8 @@
 namespace App\Notifications;
 
 use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Notifications\Notification;
 
-class CitaAgendadaNotification extends Notification
+class CitaAgendadaNotification extends CitaNotification
 {
     public function __construct(
         public readonly int $idcita,
@@ -17,9 +16,9 @@ class CitaAgendadaNotification extends Notification
         public readonly bool $esProfesional
     ) {}
 
-    public function via(object $notifiable): array
+    public function tipoNotificacion(): string
     {
-        return ['mail'];
+        return 'cita_agendada';
     }
 
     public function toMail(object $notifiable): MailMessage
@@ -34,10 +33,10 @@ class CitaAgendadaNotification extends Notification
 
         $indicaciones = $this->esProfesional
             ? 'Puedes ingresar a SIGAC para consultar tu agenda '
-                . 'y los detalles de la atención asignada.'
+            .'y los detalles de la atención asignada.'
             : 'Recuerda presentarte oportunamente en la sede '
-                . 'seleccionada. Puedes consultar los detalles '
-                . 'de tu cita ingresando a SIGAC.';
+            .'seleccionada. Puedes consultar los detalles '
+            .'de tu cita ingresando a SIGAC.';
 
         $accion = $this->esProfesional
             ? 'Consultar mi agenda'
@@ -73,10 +72,28 @@ class CitaAgendadaNotification extends Notification
             ->action($accion, $ruta)
             ->line(
                 'Este mensaje es informativo. '
-                    . 'No es necesario responderlo.'
+                    .'No es necesario responderlo.'
             )
             ->salutation(
                 'Equipo de SIGAC'
             );
+    }
+
+    public function toDatabase(object $notifiable): array
+    {
+        return [
+            'tipo' => $this->tipoNotificacion(),
+            'titulo' => $this->esProfesional
+                ? 'Nueva cita asignada'
+                : 'Cita agendada exitosamente',
+            'mensaje' => $this->esProfesional
+                ? 'Se ha asignado una nueva cita a tu agenda.'
+                : 'Tu cita ha sido agendada exitosamente.',
+            'idcita' => $this->idcita,
+            'fecha' => $this->fecha,
+            'hora' => $this->hora,
+            'sede' => $this->sede,
+            'servicio' => $this->servicio,
+        ];
     }
 }

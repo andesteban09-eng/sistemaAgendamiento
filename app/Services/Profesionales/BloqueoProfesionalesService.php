@@ -2,11 +2,11 @@
 
 namespace App\Services\Profesionales;
 
+use App\Exceptions\AgendamientoException;
 use App\Models\ProfesionalSalud;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use LogicException;
-use RuntimeException;
 
 class BloqueoProfesionalesService
 {
@@ -19,7 +19,7 @@ class BloqueoProfesionalesService
         }
 
         $identificadores = collect($identificadores)
-            ->map(fn($id) => (int) $id)
+            ->map(fn ($id) => (int) $id)
             ->unique()
             ->sort()
             ->values();
@@ -32,9 +32,10 @@ class BloqueoProfesionalesService
                 ->lockForUpdate()
                 ->first();
 
-            if (!$profesional) {
-                throw new RuntimeException(
-                    'El profesional seleccionado ya no existe.'
+            if (! $profesional) {
+                throw new AgendamientoException(
+                    'El profesional seleccionado ya no existe.',
+                    'PROFESSIONAL_NOT_FOUND'
                 );
             }
 
@@ -55,8 +56,9 @@ class BloqueoProfesionalesService
             !== ProfesionalSalud::ESTADO_ACTIVO
             || $profesional->user?->estado !== 'activo'
         ) {
-            throw new RuntimeException(
-                'El profesional no está habilitado para recibir nuevas reservas.'
+            throw new AgendamientoException(
+                'El profesional no está habilitado para recibir nuevas reservas.',
+                'PROFESSIONAL_UNAVAILABLE'
             );
         }
     }

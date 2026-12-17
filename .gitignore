@@ -32,4 +32,16 @@ Thumbs.db
 /.env.docker.*
 !/.env.docker.example
 /docker/php/oracle/*.zip
+# Firebase administrative credentials
+**/*firebase-adminsdk*.json
+**/*service-account*.json
+**/*service_account*.json
+# Environment files and private keys
+.env.*
+!.env.example
+!/.env.docker.example
 
+*.pem
+*.key
+*.p12
+*.pfx

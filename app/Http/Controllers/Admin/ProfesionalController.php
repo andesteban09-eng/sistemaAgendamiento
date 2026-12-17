@@ -8,14 +8,14 @@ use App\Models\ProfesionalSalud;
 use App\Models\Servicio;
 use App\Models\TipoServicio;
 use App\Models\User;
+use App\Rules\PasswordPolicy;
+use App\Rules\UserDataRules;
 use App\Services\Profesionales\GestionProfesionalesService;
+use App\Services\Profile\ProfileService;
 use App\Services\Security\AccountSecurityService;
-use App\Services\Security\CredentialRevocationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
-use RuntimeException;
 
 class ProfesionalController extends Controller
 {
@@ -43,27 +43,28 @@ class ProfesionalController extends Controller
         );
     }
 
-    public function store(Request $request)
-    {
+    public function store(
+        Request $request,
+        AccountSecurityService $accounts,
+        ProfileService $profiles
+    ) {
         $datos = $this->validarDatos($request);
 
-        DB::transaction(function () use ($datos) {
-            $usuario = User::create([
-                'name' => $datos['name'],
-                'last_name' => $datos['last_name'],
-                'email' => $datos['email'],
-                'password' => Hash::make($datos['password']),
-                'rol' => 'profesional',
-                'estado' => 'activo',
-            ]);
+        DB::transaction(function () use (
+            $datos,
+            $accounts,
+            $profiles
+        ) {
+            $usuario = $accounts->createAccount(
+                $datos,
+                'profesional'
+            );
 
-            $profesional = $usuario->profesional()->create([
-                'tipodoc' => $datos['tipodoc'],
-                'numdoc' => $datos['numdoc'],
-                'telefono' => $datos['telefono'],
-                'estadoprofesionalsalud' =>
-                ProfesionalSalud::ESTADO_ACTIVO,
-            ]);
+            $profesional = $profiles->saveProfessionalProfile(
+                $usuario,
+                null,
+                $datos
+            );
 
             $this->sincronizarServicios(
                 $profesional,
@@ -108,9 +109,9 @@ class ProfesionalController extends Controller
 
         $serviciosAsignados = $profesional
             ? $profesional->perfilesServicio()
-            ->where('estadoperfil', 'Activo')
-            ->pluck('idservicio')
-            ->toArray()
+                ->where('estadoperfil', 'Activo')
+                ->pluck('idservicio')
+                ->toArray()
             : [];
 
         return view(
@@ -127,9 +128,13 @@ class ProfesionalController extends Controller
     public function update(
         Request $request,
         User $profesional,
-        CredentialRevocationService $credentials
+        AccountSecurityService $accounts,
+        ProfileService $profiles
     ) {
-        abort_unless($profesional->rol === 'profesional', 404);
+        abort_unless(
+            $profesional->rol === 'profesional',
+            404
+        );
 
         $datos = $this->validarDatos(
             $request,
@@ -139,11 +144,9 @@ class ProfesionalController extends Controller
         DB::transaction(function () use (
             $datos,
             $profesional,
-            $credentials
+            $accounts,
+            $profiles
         ) {
-            // Mantener el orden de bloqueo:
-            // perfil profesional y posteriormente cuenta.
-
             $perfil = ProfesionalSalud::query()
                 ->where('idusuario', $profesional->id)
                 ->lockForUpdate()
@@ -161,73 +164,21 @@ class ProfesionalController extends Controller
 
             $perfil ??= $usuario->profesional()->first();
 
-            // Actualizar datos personales sin modificar
-            // el estado de la cuenta.
+            $accounts->updateAccount(
+                $usuario,
+                $datos
+            );
 
-            $usuario->fill([
-                'name' => $datos['name'],
-                'last_name' => $datos['last_name'],
-                'email' => $datos['email'],
-            ]);
-
-            $correoModificado = $usuario->isDirty('email');
-
-            $passwordModificado =
-                !empty($datos['password'])
-                && !Hash::check(
-                    $datos['password'],
-                    $usuario->password
-                );
-
-            if ($correoModificado) {
-                $usuario->email_verified_at = null;
-            }
-
-            if ($passwordModificado) {
-                $usuario->password = Hash::make(
-                    $datos['password']
-                );
-            }
-
-            if (!$usuario->save()) {
-                throw new RuntimeException(
-                    'No fue posible actualizar la cuenta.'
-                );
-            }
-
-            // Completar o actualizar el perfil profesional.
-            // Los perfiles existentes conservan su estado operativo.
-
-            if (!$perfil) {
-                $perfil = new ProfesionalSalud([
-                    'estadoprofesionalsalud' =>
-                    ProfesionalSalud::ESTADO_ACTIVO,
-                ]);
-            }
-
-            $perfil->fill([
-                'tipodoc' => $datos['tipodoc'],
-                'numdoc' => $datos['numdoc'],
-                'telefono' => $datos['telefono'],
-            ]);
-
-            if (!$usuario->profesional()->save($perfil)) {
-                throw new RuntimeException(
-                    'No fue posible actualizar el perfil profesional.'
-                );
-            }
+            $perfil = $profiles->saveProfessionalProfile(
+                $usuario,
+                $perfil,
+                $datos
+            );
 
             $this->sincronizarServicios(
                 $perfil,
                 $datos['servicios'] ?? []
             );
-
-            // Revocar credenciales únicamente cuando
-            // cambien los datos sensibles de autenticación.
-
-            if ($correoModificado || $passwordModificado) {
-                $credentials->revoke($usuario);
-            }
         }, 3);
 
         return redirect()
@@ -290,12 +241,11 @@ class ProfesionalController extends Controller
 
         $perfil = $profesional->profesional;
 
-        if (!$perfil) {
+        if (! $perfil) {
             return redirect()
                 ->route('admin.profesionales.index')
                 ->withErrors([
-                    'profesional' =>
-                    'El usuario no tiene un perfil profesional registrado.',
+                    'profesional' => 'El usuario no tiene un perfil profesional registrado.',
                 ]);
         }
 
@@ -319,8 +269,8 @@ class ProfesionalController extends Controller
                 ->with(
                     'warning',
                     'El profesional tiene citas que impiden su '
-                        . 'desactivación. El cierre se realizará '
-                        . 'cuando estas sean resueltas.'
+                        .'desactivación. El cierre se realizará '
+                        .'cuando estas sean resueltas.'
                 );
         }
 
@@ -351,52 +301,23 @@ class ProfesionalController extends Controller
         Request $request,
         ?User $usuario = null
     ): array {
-        $emailUnico = Rule::unique('users', 'email');
-
-        $documentoUnico = Rule::unique(
-            'profesionalsalud',
-            'numdoc'
-        );
-
-        if ($usuario) {
-            $emailUnico->ignore($usuario->id);
-
-            if ($usuario->profesional) {
-                $documentoUnico->ignore(
-                    $usuario->profesional->idprofesionalsalud,
-                    'idprofesionalsalud'
-                );
-            }
-        }
-
         return $request->validate([
-            'name' => 'required|string|max:255',
+            ...UserDataRules::names(),
 
-            'last_name' => 'required|string|max:255',
+            'email' => UserDataRules::email(
+                unique: true,
+                user: $usuario
+            ),
 
-            'email' => [
-                'required',
-                'email',
-                'max:255',
-                $emailUnico,
-            ],
+            'password' => PasswordPolicy::newPasswordRules(
+                $usuario === null
+            ),
 
-            'password' => [
-                $usuario ? 'nullable' : 'required',
-                'string',
-                'min:8',
-            ],
+            ...UserDataRules::professionalDocument(
+                $usuario?->profesional?->idprofesionalsalud
+            ),
 
-            'tipodoc' => 'required|string|max:40',
-
-            'numdoc' => [
-                'required',
-                'string',
-                'max:45',
-                $documentoUnico,
-            ],
-
-            'telefono' => 'required|string|max:20',
+            'telefono' => UserDataRules::phone(),
 
             'servicios' => 'nullable|array',
 
@@ -453,21 +374,18 @@ class ProfesionalController extends Controller
         foreach ($serviciosSeleccionados as $idservicio) {
             $servicio = Servicio::find($idservicio);
 
-            if (!$servicio) {
+            if (! $servicio) {
                 continue;
             }
 
             PerfilServicio::updateOrCreate(
                 [
-                    'idprofesionalsalud' =>
-                    $profesional->idprofesionalsalud,
+                    'idprofesionalsalud' => $profesional->idprofesionalsalud,
 
-                    'idservicio' =>
-                    $servicio->idservicio,
+                    'idservicio' => $servicio->idservicio,
                 ],
                 [
-                    'idtiposervicio' =>
-                    $servicio->idtiposervicio,
+                    'idtiposervicio' => $servicio->idtiposervicio,
 
                     'fechaasignacion' => now(),
 

@@ -4,6 +4,7 @@ namespace App\Services\Sedes;
 
 use App\Models\Cita;
 use App\Models\Sede;
+use App\Notifications\CitaCanceladaNotification;
 use App\Services\Citas\DesactivacionCitasService;
 use Illuminate\Support\Facades\DB;
 
@@ -70,7 +71,10 @@ class GestionSedesService
                 });
 
             $puedeDesactivarse = $this->desactivacionCitas
-                ->procesar($consulta);
+                ->procesar(
+                    $consulta,
+                    CitaCanceladaNotification::MOTIVO_SEDE
+                );
 
             $estado = $puedeDesactivarse
                 ? Sede::ESTADO_INACTIVO

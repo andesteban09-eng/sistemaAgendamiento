@@ -3,7 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Cita;
-use App\Notifications\CitaAgendadaNotification;
+use App\Services\Notificaciones\NotificacionesCitasService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -29,7 +29,7 @@ class EnviarNotificacionCitaAgendada implements ShouldQueue
         public readonly int $idhorariodispo,
         public readonly string $destinatario
     ) {
-        if (!in_array($destinatario, [
+        if (! in_array($destinatario, [
             self::DESTINATARIO_PACIENTE,
             self::DESTINATARIO_PROFESIONAL,
         ], true)) {
@@ -46,6 +46,10 @@ class EnviarNotificacionCitaAgendada implements ShouldQueue
 
     public function handle(): void
     {
+        $notificaciones = app(
+            NotificacionesCitasService::class
+        );
+
         $cita = Cita::query()
             ->with([
                 'paciente.user',
@@ -65,23 +69,17 @@ class EnviarNotificacionCitaAgendada implements ShouldQueue
             return;
         }
 
-        $usuario = match ($this->destinatario) {
-            self::DESTINATARIO_PACIENTE =>
-            $cita->paciente?->user,
-
-            self::DESTINATARIO_PROFESIONAL =>
-            $cita->agenda?->profesional?->user,
-        };
+        $usuario = $notificaciones->destinatario(
+            $cita,
+            $this->destinatario
+        );
 
         if (
-            $usuario === null
-            || $usuario->estado !== 'activo'
-            || $usuario->rol !== $this->destinatario
-            || !$usuario->hasVerifiedEmail()
-            || !filter_var(
-                $usuario->email,
-                FILTER_VALIDATE_EMAIL
+            ! $notificaciones->destinatarioHabilitado(
+                $usuario,
+                $this->destinatario
             )
+            || ! $notificaciones->correoValido($usuario)
         ) {
             Log::warning(
                 'No existe un destinatario habilitado para la cita agendada.',
@@ -94,24 +92,14 @@ class EnviarNotificacionCitaAgendada implements ShouldQueue
             return;
         }
 
-        $fechaHora = $cita->fechaHoraInicio();
-
         try {
             Notification::route(
                 'mail',
                 $usuario->email
             )->notify(
-                new CitaAgendadaNotification(
-                    idcita: $this->idcita,
-                    nombre: $usuario->name,
-                    fecha: $fechaHora->format('d/m/Y'),
-                    hora: $fechaHora->format('g:i A'),
-                    sede: $cita->agenda?->sede?->nombre
-                        ?? 'Sede no disponible',
-                    servicio: $cita->servicio?->nombre
-                        ?? 'Servicio no disponible',
-                    esProfesional: $this->destinatario
-                        === self::DESTINATARIO_PROFESIONAL
+                $notificaciones->agendada(
+                    $cita,
+                    $usuario
                 )
             );
         } catch (Throwable) {

@@ -1,12 +1,8 @@
 <?php
 
 use App\Models\User;
-use App\Models\OtpChallenge;
-use App\Services\Security\OtpService;
-use App\Services\Security\OtpRateLimiter;
 use App\Services\Security\PasswordSecurityService;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Volt\Component;
@@ -30,6 +26,7 @@ new class extends Component {
     /**
      * Validar la contraseña actual y solicitar un OTP.
      */
+
     public function requestOtp(): void
     {
         $this->resetValidation();
@@ -41,23 +38,7 @@ new class extends Component {
         try {
             $user = $this->authenticatedUser();
 
-            if (!app(OtpRateLimiter::class)->allowIssue(request()->ip())) {
-                $this->addError('request', 'Demasiadas solicitudes. Intenta más tarde.');
-
-                return;
-            }
-
-            $this->validate([
-                'current_password' => ['required', 'string', 'max:72'],
-            ]);
-
-            if (!Hash::check($this->current_password, $user->password)) {
-                $this->addError('current_password', 'La contraseña actual es incorrecta.');
-
-                return;
-            }
-
-            $challenge = app(OtpService::class)->issue($user, OtpChallenge::PURPOSE_PASSWORD_CHANGE, session()->getId());
+            $challenge = app(PasswordSecurityService::class)->requestChange($user, session()->getId(), $this->current_password, request()->ip());
 
             session()->put(self::SESSION_KEY, [
                 'user_id' => $user->getKey(),
@@ -85,6 +66,7 @@ new class extends Component {
     /**
      * Verificar el código de seguridad.
      */
+
     public function verifyOtp(): void
     {
         $this->resetValidation();
@@ -96,31 +78,7 @@ new class extends Component {
         try {
             $user = $this->authenticatedUser();
 
-            if (!app(OtpRateLimiter::class)->allowVerification(request()->ip())) {
-                $this->addError('otp', 'Demasiados intentos. Intenta más tarde.');
-
-                return;
-            }
-
-            $this->validate([
-                'otp' => ['required', 'regex:/\A[0-9]{6}\z/'],
-            ]);
-
-            $challengeId = $this->challengeId($user);
-
-            if ($challengeId === null) {
-                $this->addError('otp', 'Solicita un nuevo código de seguridad.');
-
-                return;
-            }
-
-            $verified = app(OtpService::class)->verify($user, $challengeId, OtpChallenge::PURPOSE_PASSWORD_CHANGE, session()->getId(), $this->otp);
-
-            if (!$verified) {
-                $this->addError('otp', 'El código no es válido o ha expirado.');
-
-                return;
-            }
+            app(PasswordSecurityService::class)->verifyChange($user, $this->challengeId($user) ?? '', session()->getId(), $this->otp, request()->ip());
 
             $this->step = 3;
         } catch (ValidationException $exception) {
@@ -129,7 +87,6 @@ new class extends Component {
             $this->reset('otp');
         }
     }
-
     /**
      * Actualizar las credenciales de manera segura.
      */
@@ -144,27 +101,7 @@ new class extends Component {
         try {
             $user = $this->authenticatedUser();
 
-            if (!app(OtpRateLimiter::class)->allowVerification(request()->ip())) {
-                $this->addError('request', 'Demasiados intentos. Intenta más tarde.');
-
-                return;
-            }
-
-            $challengeId = $this->challengeId($user);
-
-            if ($challengeId === null) {
-                $this->restart();
-
-                $this->addError('request', 'La autorización ya no está disponible.');
-
-                return;
-            }
-
-            $this->validate([
-                'current_password' => ['required', 'string', 'max:72'],
-            ]);
-
-            $changed = app(PasswordSecurityService::class)->changePassword($user, $challengeId, session()->getId(), $this->current_password, $this->password, $this->password_confirmation);
+            $changed = app(PasswordSecurityService::class)->confirmChange($user, $this->challengeId($user) ?? '', session()->getId(), $this->current_password, $this->password, $this->password_confirmation, request()->ip());
 
             if (!$changed) {
                 $this->restart();
@@ -196,11 +133,7 @@ new class extends Component {
     {
         $user = $this->authenticatedUser();
 
-        $challengeId = $this->challengeId($user);
-
-        if ($challengeId !== null) {
-            app(OtpService::class)->revoke($user, $challengeId, OtpChallenge::PURPOSE_PASSWORD_CHANGE, session()->getId());
-        }
+        app(PasswordSecurityService::class)->revokeChange($user, $this->challengeId($user) ?? '', session()->getId());
 
         session()->forget(self::SESSION_KEY);
 

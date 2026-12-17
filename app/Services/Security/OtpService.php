@@ -2,27 +2,31 @@
 
 namespace App\Services\Security;
 
-use App\Models\User;
+use App\Models\OtpAttempt;
 use App\Models\OtpChallenge;
+use App\Models\User;
 use App\Notifications\OtpVerificationNotification;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Throwable;
-use App\Models\OtpAttempt;
 
 class OtpService
 {
     public function __construct(
-        private readonly OtpCryptography $cryptography
+        private readonly OtpCryptography $cryptography,
+        private readonly OtpRateLimiter $rateLimiter
     ) {}
 
     public function issue(
         User $user,
         string $purpose,
-        string $sessionId
+        string $sessionId,
+        ?Closure $authorize = null
     ): OtpChallenge {
         $this->validatePurpose($purpose);
 
@@ -38,21 +42,24 @@ class OtpService
         $sessionHash = $this->cryptography->hashSession(
             $sessionId
         );
-
         $challenge = DB::transaction(function () use (
             $user,
             $purpose,
             $challengeId,
             $codeHash,
-            $sessionHash
+            $sessionHash,
+            $authorize
         ) {
             $lockedUser = User::query()
                 ->whereKey($user->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $this->validateUser($lockedUser, $purpose);
+            if ($authorize !== null) {
+                $authorize($lockedUser);
+            }
 
+            $this->validateUser($lockedUser, $purpose);
             $now = now();
 
             $this->ensureCanIssue(
@@ -123,7 +130,7 @@ class OtpService
             OtpChallenge::PURPOSE_PASSWORD_CHANGE,
         ];
 
-        if (!in_array($purpose, $allowedPurposes, true)) {
+        if (! in_array($purpose, $allowedPurposes, true)) {
             throw new InvalidArgumentException(
                 'El propósito del OTP no es válido.'
             );
@@ -202,7 +209,6 @@ class OtpService
             ]);
     }
 
-
     public function verify(
         User $user,
         string $challengeId,
@@ -224,8 +230,6 @@ class OtpService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $this->validateUser($lockedUser, $purpose);
-
             $challenge = $this->findBoundChallenge(
                 $lockedUser,
                 $challengeId,
@@ -235,16 +239,17 @@ class OtpService
 
             if (
                 $challenge === null
-                || !$challenge->canBeVerified()
+                || ! $challenge->canBeVerified()
             ) {
                 return false;
             }
+            $this->validateUser($lockedUser, $purpose);
 
             if ($this->hasReachedAttemptLimit($lockedUser)) {
                 return false;
             }
 
-            if (!$this->cryptography->verifyCode(
+            if (! $this->cryptography->verifyCode(
                 $challenge->id,
                 $code,
                 $challenge->code_hash
@@ -253,7 +258,7 @@ class OtpService
 
                 $challenge->attempts++;
 
-                if (!$challenge->hasAttemptsAvailable()) {
+                if (! $challenge->hasAttemptsAvailable()) {
                     $challenge->revoked_at = $now;
                 }
 
@@ -274,14 +279,13 @@ class OtpService
         });
     }
 
-
     private function findBoundChallenge(
         User $user,
         string $challengeId,
         string $purpose,
         string $sessionId
     ): ?OtpChallenge {
-        if (!Str::isUuid($challengeId)) {
+        if (! Str::isUuid($challengeId)) {
             return null;
         }
 
@@ -301,7 +305,7 @@ class OtpService
             return null;
         }
 
-        if (!$this->cryptography->verifySession(
+        if (! $this->cryptography->verifySession(
             $sessionId,
             $challenge->session_hash
         )) {
@@ -311,12 +315,58 @@ class OtpService
         return $challenge;
     }
 
+    public function findVerifiableChallenge(
+        User $user,
+        string $challengeId,
+        string $purpose,
+        string $sessionId
+    ): ?OtpChallenge {
+        $this->validatePurpose($purpose);
+
+        return DB::transaction(function () use (
+            $user,
+            $challengeId,
+            $purpose,
+            $sessionId
+        ) {
+            $lockedUser = User::query()
+                ->whereKey($user->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $challenge = $this->findBoundChallenge(
+                $lockedUser,
+                $challengeId,
+                $purpose,
+                $sessionId
+            );
+
+            if (
+                $challenge === null
+                || ! $challenge->canBeVerified()
+            ) {
+                return null;
+            }
+
+            $this->validateUser(
+                $lockedUser,
+                $purpose
+            );
+
+            if ($this->hasReachedAttemptLimit($lockedUser)) {
+                return null;
+            }
+
+            return $challenge;
+        });
+    }
+
     public function consume(
         User $user,
         string $challengeId,
         string $purpose,
         string $sessionId,
-        \Closure $operation
+        Closure $operation
     ): bool {
         $this->validatePurpose($purpose);
 
@@ -332,8 +382,6 @@ class OtpService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $this->validateUser($lockedUser, $purpose);
-
             $challenge = $this->findBoundChallenge(
                 $lockedUser,
                 $challengeId,
@@ -343,10 +391,15 @@ class OtpService
 
             if (
                 $challenge === null
-                || !$challenge->canBeConsumed()
+                || ! $challenge->canBeConsumed()
             ) {
                 return false;
             }
+
+            $this->validateUser(
+                $lockedUser,
+                $purpose
+            );
 
             $challenge->consumed_at = now();
 
@@ -412,5 +465,46 @@ class OtpService
         return $failedAttempts >= config(
             'otp.max_attempts_per_hour'
         );
+    }
+
+    public function ensureCanRequestFromIp(string $ip): void
+    {
+        if (! $this->rateLimiter->allowIssue($ip)) {
+            throw ValidationException::withMessages([
+                'otp' => 'Demasiadas solicitudes. Intenta más tarde.',
+            ]);
+        }
+    }
+
+    public function ensureCanVerifyFromIp(string $ip): void
+    {
+        if (! $this->rateLimiter->allowVerification($ip)) {
+            throw ValidationException::withMessages([
+                'otp' => 'Demasiados intentos. Intenta más tarde.',
+            ]);
+        }
+    }
+
+    public function validateCode(string $code): void
+    {
+        Validator::make(
+            ['otp' => $code],
+            [
+                'otp' => [
+                    'required',
+                    'string',
+                    'regex:/\A[0-9]{6}\z/',
+                ],
+            ]
+        )->validate();
+    }
+
+    public function prepareVerification(
+        string $code,
+        string $ip
+    ): void {
+        $this->ensureCanVerifyFromIp($ip);
+
+        $this->validateCode($code);
     }
 }

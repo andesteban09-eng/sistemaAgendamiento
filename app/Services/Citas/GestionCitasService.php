@@ -2,125 +2,149 @@
 
 namespace App\Services\Citas;
 
+use App\Exceptions\AgendamientoException;
 use App\Jobs\EnviarNotificacionCitaAgendada;
 use App\Jobs\EnviarNotificacionCitaReprogramada;
 use App\Models\Agenda;
 use App\Models\Cita;
 use App\Models\Paciente;
-use App\Services\Sedes\BloqueoSedesService;
+use App\Models\ProfesionalSalud;
+use App\Notifications\CitaCanceladaNotification;
+use App\Services\Notificaciones\NotificacionesCitasService;
+use App\Services\Pacientes\BloqueoPacientesService;
 use App\Services\Profesionales\BloqueoProfesionalesService;
+use App\Services\Sedes\BloqueoSedesService;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
-use LogicException;
-use RuntimeException;
 
 class GestionCitasService
 {
     public function __construct(
         private readonly DisponibilidadService $disponibilidad,
         private readonly BloqueoSedesService $bloqueoSedes,
-        private readonly BloqueoProfesionalesService $bloqueoProfesionales
+        private readonly BloqueoProfesionalesService $bloqueoProfesionales,
+        private readonly BloqueoPacientesService $bloqueoPacientes,
+        private readonly NotificacionesCitasService $notificaciones
     ) {}
 
     public function agendar(
         Paciente $paciente,
         array $datos
     ): Cita {
-        return DB::transaction(function () use (
-            $paciente,
-            $datos
-        ) {
-            $servicio = $this->disponibilidad
-                ->obtenerServicioActivo(
-                    (int) $datos['idservicio']
-                );
-
-            if (!$servicio) {
-                throw new RuntimeException(
-                    'El servicio seleccionado no está disponible.'
-                );
-            }
-
-            if (
-                (int) $servicio->idtiposervicio
-                !== (int) $datos['idtiposervicio']
+        return DB::transaction(
+            function () use (
+                $paciente,
+                $datos
             ) {
-                throw new RuntimeException(
-                    'El servicio no pertenece al tipo de servicio seleccionado.'
+                // Bloquear paciente.
+
+                $this->bloqueoPacientes->bloquear(
+                    (int) $paciente->idpaciente
                 );
+
+                // Continuar con la implementación existente.
+
+                $servicio = $this->disponibilidad
+                    ->obtenerServicioActivo(
+                        (int) $datos['idservicio']
+                    );
+
+                if (! $servicio) {
+                    throw new AgendamientoException(
+                        'El servicio seleccionado no está disponible.',
+                        'SERVICE_UNAVAILABLE'
+                    );
+                }
+
+                if (
+                    (int) $servicio->idtiposervicio
+                    !== (int) $datos['idtiposervicio']
+                ) {
+                    throw new AgendamientoException(
+                        'El servicio no pertenece al tipo de servicio seleccionado.',
+                        'SERVICE_TYPE_MISMATCH'
+                    );
+                }
+
+                $referencia = $this->obtenerAgenda(
+                    (int) $datos['idhorariodispo']
+                );
+
+                $idsede = (int) $referencia->idsede;
+
+                $idprofesional =
+                    (int) $referencia->idprofesionalsalud;
+
+                // Bloquear sede.
+
+                $sedes = $this->bloqueoSedes->bloquear([
+                    $idsede,
+                ]);
+
+                $this->bloqueoSedes->verificarActiva(
+                    $sedes->get($idsede)
+                );
+
+                // Bloquear profesional.
+
+                $profesionales = $this->bloqueoProfesionales
+                    ->bloquear([$idprofesional]);
+
+                $this->bloqueoProfesionales->verificarActivo(
+                    $profesionales->get($idprofesional)
+                );
+
+                // Bloquear horario.
+
+                $agenda = $this->disponibilidad
+                    ->bloquearHorarioDisponible(
+                        idhorariodispo: (int) $datos['idhorariodispo'],
+                        idsede: $idsede,
+                        idservicio: (int) $servicio->idservicio,
+                        limite: now('America/Bogota')
+                    );
+
+                $this->verificarReferenciaAgenda(
+                    $referencia,
+                    $agenda
+                );
+
+                $fechacita = $this->disponibilidad
+                    ->obtenerFechaHora($agenda);
+
+                if ($fechacita->lte(now('America/Bogota'))) {
+                    throw new AgendamientoException(
+                        'El horario seleccionado ya ha vencido.',
+                        'SCHEDULE_EXPIRED'
+                    );
+                }
+
+                $this->disponibilidad->verificarDisponibilidadPaciente(
+                    (int) $paciente->idpaciente,
+                    $fechacita
+                );
+
+                $this->notificaciones->verificarInfraestructuraCola();
+
+                $cita = Cita::create([
+                    'idpaciente' => $paciente->idpaciente,
+                    'idtiposervicio' => $servicio->idtiposervicio,
+                    'idhorariodispo' => $agenda->idhorariodispo,
+                    'idservicio' => $servicio->idservicio,
+                    'fechacita' => $fechacita,
+                    'detalle' => $this->normalizarDetalle(
+                        $datos['detalle'] ?? null
+                    ),
+                    'estadocita' => Cita::ESTADO_PENDIENTE,
+                    'numreprogramaciones' => 0,
+                ]);
+                $this->encolarNotificacionesAgendamiento($cita);
+
+                $this->registrarNotificacionesAgendamiento($cita);
+
+                return $cita;
             }
-
-            $referencia = $this->obtenerAgenda(
-                (int) $datos['idhorariodispo']
-            );
-
-            $idsede = (int) $referencia->idsede;
-
-            $idprofesional =
-                (int) $referencia->idprofesionalsalud;
-
-            // Bloquear sede.
-
-            $sedes = $this->bloqueoSedes->bloquear([
-                $idsede,
-            ]);
-
-            $this->bloqueoSedes->verificarActiva(
-                $sedes->get($idsede)
-            );
-
-            // Bloquear profesional.
-
-            $profesionales = $this->bloqueoProfesionales
-                ->bloquear([$idprofesional]);
-
-            $this->bloqueoProfesionales->verificarActivo(
-                $profesionales->get($idprofesional)
-            );
-
-            // Bloquear horario.
-
-            $agenda = $this->disponibilidad
-                ->bloquearHorarioDisponible(
-                    idhorariodispo: (int) $datos['idhorariodispo'],
-                    idsede: $idsede,
-                    idservicio: (int) $servicio->idservicio,
-                    limite: now('America/Bogota')
-                );
-
-            $this->verificarReferenciaAgenda(
-                $referencia,
-                $agenda
-            );
-
-            $fechacita = $this->disponibilidad
-                ->obtenerFechaHora($agenda);
-
-            if ($fechacita->lte(now('America/Bogota'))) {
-                throw new RuntimeException(
-                    'El horario seleccionado ya ha vencido.'
-                );
-            }
-
-            $this->verificarInfraestructuraCola();
-
-            $cita = Cita::create([
-                'idpaciente' => $paciente->idpaciente,
-                'idtiposervicio' => $servicio->idtiposervicio,
-                'idhorariodispo' => $agenda->idhorariodispo,
-                'idservicio' => $servicio->idservicio,
-                'fechacita' => $fechacita,
-                'detalle' => $this->normalizarDetalle(
-                    $datos['detalle'] ?? null
-                ),
-                'estadocita' => Cita::ESTADO_PENDIENTE,
-                'numreprogramaciones' => 0,
-            ]);
-
-            $this->encolarNotificacionesAgendamiento($cita);
-
-            return $cita;
-        }, 3);
+        );
     }
 
     public function actualizar(
@@ -143,13 +167,20 @@ class GestionCitasService
                 $referenciaCita,
                 $idpaciente
             );
+            // Bloquear paciente.
+
+            $this->bloqueoPacientes->bloquear(
+                (int) $referenciaCita->idpaciente
+            );
 
             $agendaOriginal = $this->obtenerAgenda(
                 (int) $referenciaCita->idhorariodispo
             );
 
-            $nuevoIdHorario =
-                (int) $datos['idhorariodispo'];
+            $nuevoIdHorario = (int) (
+                $datos['idhorariodispo']
+                ?? $referenciaCita->idhorariodispo
+            );
 
             $reprogramar =
                 $nuevoIdHorario
@@ -192,9 +223,10 @@ class GestionCitasService
                 (int) $citaActual->idhorariodispo
                 !== (int) $agendaOriginal->idhorariodispo
             ) {
-                throw new RuntimeException(
+                throw new AgendamientoException(
                     'La cita fue modificada simultáneamente. '
-                        . 'Actualiza la página e inténtalo nuevamente.'
+                        .'Actualiza la información e inténtalo nuevamente.',
+                    'APPOINTMENT_CHANGED'
                 );
             }
 
@@ -202,25 +234,26 @@ class GestionCitasService
                 $citaActual->estadocita
                 !== Cita::ESTADO_PENDIENTE
             ) {
-                throw new RuntimeException(
-                    'Esta cita ya no puede ser modificada.'
+                throw new AgendamientoException(
+                    'Esta cita ya no puede ser modificada.',
+                    'INVALID_APPOINTMENT_STATE'
                 );
             }
 
-            if (!$this->tienePlazoParaModificar($citaActual)) {
-                throw new RuntimeException(
+            if (! $this->tienePlazoParaModificar($citaActual)) {
+                throw new AgendamientoException(
                     'Solo se puede modificar una cita hasta '
-                        . '24 horas antes de su inicio.'
+                        .'24 horas antes de su inicio.',
+                    'APPOINTMENT_DEADLINE_EXCEEDED'
                 );
             }
 
-            $detalle = $this->normalizarDetalle(
-                $datos['detalle'] ?? null
-            );
-
+            $detalle = array_key_exists('detalle', $datos)
+                ? $this->normalizarDetalle($datos['detalle'])
+                : $citaActual->detalle;
             // Modificar únicamente las observaciones.
 
-            if (!$reprogramar) {
+            if (! $reprogramar) {
                 $citaActual->update([
                     'detalle' => $detalle,
                 ]);
@@ -230,9 +263,13 @@ class GestionCitasService
 
             // Verificar límite de reprogramaciones.
 
-            if ((int) $citaActual->numreprogramaciones >= 3) {
-                throw new RuntimeException(
-                    'La cita alcanzó el máximo de 3 reprogramaciones.'
+            if (
+                (int) $citaActual->numreprogramaciones
+                >= self::MAX_REPROGRAMACIONES
+            ) {
+                throw new AgendamientoException(
+                    'La cita alcanzó el máximo de 3 reprogramaciones.',
+                    'RESCHEDULE_LIMIT_REACHED'
                 );
             }
 
@@ -243,9 +280,10 @@ class GestionCitasService
                     (int) $citaActual->idservicio
                 );
 
-            if (!$servicio) {
-                throw new RuntimeException(
-                    'El servicio de la cita ya no está disponible.'
+            if (! $servicio) {
+                throw new AgendamientoException(
+                    'El servicio de la cita ya no está disponible.',
+                    'SERVICE_UNAVAILABLE'
                 );
             }
 
@@ -288,17 +326,23 @@ class GestionCitasService
             // Validación temporal final.
 
             if (
-                !$this->tienePlazoParaModificar($citaActual)
+                ! $this->tienePlazoParaModificar($citaActual)
                 || $fechacita->lt(
                     now('America/Bogota')->addHours(24)
                 )
             ) {
-                throw new RuntimeException(
-                    'No se cumple el plazo mínimo de 24 horas.'
+                throw new AgendamientoException(
+                    'No se cumple el plazo mínimo de 24 horas.',
+                    'APPOINTMENT_DEADLINE_EXCEEDED'
                 );
             }
+            $this->disponibilidad->verificarDisponibilidadPaciente(
+                (int) $citaActual->idpaciente,
+                $fechacita,
+                (int) $citaActual->idcita
+            );
 
-            $this->verificarInfraestructuraCola();
+            $this->notificaciones->verificarInfraestructuraCola();
             $anterior = [
                 'fecha' => $citaActual->fechaHoraInicio()->format('d/m/Y'),
                 'hora' => $citaActual->fechaHoraInicio()->format('g:i A'),
@@ -311,8 +355,7 @@ class GestionCitasService
                 'idhorariodispo' => $agenda->idhorariodispo,
                 'fechacita' => $fechacita,
                 'detalle' => $detalle,
-                'numreprogramaciones' =>
-                (int) $citaActual->numreprogramaciones + 1,
+                'numreprogramaciones' => (int) $citaActual->numreprogramaciones + 1,
             ]);
 
             $destinatarios = ['paciente' => null, 'profesional' => $idNuevo];
@@ -331,6 +374,12 @@ class GestionCitasService
                     $idAnterior !== $idNuevo
                 ))->onConnection('database')->onQueue('notificaciones')->beforeCommit());
             }
+            $this->registrarNotificacionesReprogramacion(
+                cita: $citaActual,
+                anterior: $anterior,
+                idAnterior: $idAnterior,
+                idNuevo: $idNuevo
+            );
         }, 3);
     }
 
@@ -356,21 +405,30 @@ class GestionCitasService
                 $citaActual->estadocita
                 !== Cita::ESTADO_PENDIENTE
             ) {
-                throw new RuntimeException(
-                    'Esta cita ya no puede ser cancelada.'
+                throw new AgendamientoException(
+                    'Esta cita ya no puede ser cancelada.',
+                    'INVALID_APPOINTMENT_STATE'
                 );
             }
 
-            if (!$this->tienePlazoParaModificar($citaActual)) {
-                throw new RuntimeException(
+            if (! $this->tienePlazoParaModificar($citaActual)) {
+                throw new AgendamientoException(
                     'Solo se puede cancelar una cita hasta '
-                        . '24 horas antes de su inicio.'
+                        .'24 horas antes de su inicio.',
+                    'APPOINTMENT_DEADLINE_EXCEEDED'
                 );
             }
+
+            $this->notificaciones->verificarInfraestructuraCola();
 
             $citaActual->update([
                 'estadocita' => Cita::ESTADO_CANCELADA,
             ]);
+
+            $this->notificaciones->notificarCancelacion(
+                $citaActual,
+                CitaCanceladaNotification::MOTIVO_PACIENTE
+            );
         }, 3);
     }
 
@@ -382,30 +440,43 @@ class GestionCitasService
         );
     }
 
-    private function verificarInfraestructuraCola(): void
-    {
-        $conexionPredeterminada = DB::getDefaultConnection();
-        $conexionCola = config('queue.connections.database.connection')
-            ?: $conexionPredeterminada;
+    public const MAX_REPROGRAMACIONES = 3;
 
-        if (
-            DB::transactionLevel() === 0
-            || config('queue.connections.database.driver') !== 'database'
-            || $conexionCola !== $conexionPredeterminada
-        ) {
-            throw new LogicException(
-                'La cola de notificaciones debe utilizar la misma '
-                    . 'conexión de base de datos que el agendamiento.'
-            );
-        }
+    public function puedeModificar(Cita $cita): bool
+    {
+        return $cita->estadocita === Cita::ESTADO_PENDIENTE
+            && $this->tienePlazoParaModificar($cita);
+    }
+
+    public function puedeCancelar(Cita $cita): bool
+    {
+        return $this->puedeModificar($cita);
+    }
+
+    public function puedeReprogramar(Cita $cita): bool
+    {
+        return $this->puedeModificar($cita)
+            && (int) $cita->numreprogramaciones
+            < self::MAX_REPROGRAMACIONES;
+    }
+
+    public function reprogramacionesRestantes(Cita $cita): int
+    {
+        return max(
+            0,
+            self::MAX_REPROGRAMACIONES
+                - (int) $cita->numreprogramaciones
+        );
     }
 
     private function encolarNotificacionesAgendamiento(Cita $cita): void
     {
-        foreach ([
-            EnviarNotificacionCitaAgendada::DESTINATARIO_PACIENTE,
-            EnviarNotificacionCitaAgendada::DESTINATARIO_PROFESIONAL,
-        ] as $destinatario) {
+        foreach (
+            [
+                EnviarNotificacionCitaAgendada::DESTINATARIO_PACIENTE,
+                EnviarNotificacionCitaAgendada::DESTINATARIO_PROFESIONAL,
+            ] as $destinatario
+        ) {
             $job = new EnviarNotificacionCitaAgendada(
                 (int) $cita->idcita,
                 (int) $cita->idhorariodispo,
@@ -420,6 +491,58 @@ class GestionCitasService
         }
     }
 
+    private function registrarNotificacionesReprogramacion(
+        Cita $cita,
+        array $anterior,
+        int $idAnterior,
+        int $idNuevo
+    ): void {
+        $cita->load([
+            'paciente.user',
+            'agenda.profesional.user',
+            'agenda.sede',
+            'servicio',
+        ]);
+
+        $cambioProfesional = $idAnterior !== $idNuevo;
+
+        $destinatarios = [
+            'paciente' => $this->notificaciones
+                ->destinatario($cita, 'paciente'),
+
+            'profesional' => $this->notificaciones
+                ->destinatario($cita, 'profesional'),
+        ];
+
+        if ($cambioProfesional) {
+            $destinatarios['retirada'] = ProfesionalSalud::query()
+                ->with('user')
+                ->find($idAnterior)?->user;
+        }
+
+        foreach ($destinatarios as $tipo => $usuario) {
+            $rol = $tipo === 'paciente'
+                ? 'paciente'
+                : 'profesional';
+
+            if (! $this->notificaciones
+                ->destinatarioHabilitado($usuario, $rol)) {
+                continue;
+            }
+
+            $usuario->notify(
+                $this->notificaciones->reprogramada(
+                    cita: $cita,
+                    usuario: $usuario,
+                    tipo: $tipo,
+                    version: (int) $cita->numreprogramaciones,
+                    anterior: $anterior,
+                    cambioProfesional: $cambioProfesional
+                )
+            );
+        }
+    }
+
     private function obtenerAgenda(
         int $idhorariodispo
     ): Agenda {
@@ -427,9 +550,10 @@ class GestionCitasService
             ->whereKey($idhorariodispo)
             ->first();
 
-        if (!$agenda) {
-            throw new RuntimeException(
-                'El horario seleccionado ya no está disponible.'
+        if (! $agenda) {
+            throw new AgendamientoException(
+                'El horario seleccionado ya no está disponible.',
+                'SCHEDULE_UNAVAILABLE'
             );
         }
 
@@ -446,9 +570,10 @@ class GestionCitasService
             || (int) $referencia->idprofesionalsalud
             !== (int) $agenda->idprofesionalsalud
         ) {
-            throw new RuntimeException(
+            throw new AgendamientoException(
                 'El horario fue modificado simultáneamente. '
-                    . 'Selecciona nuevamente la disponibilidad.'
+                    .'Selecciona nuevamente la disponibilidad.',
+                'SCHEDULE_CHANGED'
             );
         }
     }
@@ -473,5 +598,33 @@ class GestionCitasService
         return $detalle === ''
             ? 'Sin observaciones'
             : $detalle;
+    }
+
+    private function registrarNotificacionesAgendamiento(
+        Cita $cita
+    ): void {
+        $cita->loadMissing([
+            'paciente.user',
+            'agenda.profesional.user',
+            'agenda.sede',
+            'servicio',
+        ]);
+
+        foreach (['paciente', 'profesional'] as $rol) {
+            $usuario = $this->notificaciones
+                ->destinatario($cita, $rol);
+
+            if (! $this->notificaciones
+                ->destinatarioHabilitado($usuario, $rol)) {
+                continue;
+            }
+
+            $usuario->notify(
+                $this->notificaciones->agendada(
+                    $cita,
+                    $usuario
+                )
+            );
+        }
     }
 }

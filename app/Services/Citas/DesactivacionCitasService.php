@@ -2,18 +2,25 @@
 
 namespace App\Services\Citas;
 
-use App\Jobs\EnviarNotificacionCitaCancelada;
 use App\Models\Cita;
+use App\Notifications\CitaCanceladaNotification;
+use App\Services\Notificaciones\NotificacionesCitasService;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use RuntimeException;
 
 class DesactivacionCitasService
 {
-    public function procesar(Builder $consulta): bool
-    {
+    public function __construct(
+        private readonly NotificacionesCitasService $notificaciones,
+        private readonly InasistenciaCitasService $inasistencias
+    ) {}
+
+    public function procesar(
+        Builder $consulta,
+        string $motivo = CitaCanceladaNotification::MOTIVO_DISPONIBILIDAD
+    ): bool {
         if (DB::transactionLevel() === 0) {
             throw new LogicException(
                 'La desactivación requiere una transacción activa.'
@@ -49,15 +56,10 @@ class DesactivacionCitasService
 
             $inicio = $cita->fechaHoraInicio();
 
-            if ($inicio->lte($ahora)) {
-                if (!$cita->update([
-                    'estadocita' => Cita::ESTADO_NO_ASISTIO,
-                ])) {
-                    throw new RuntimeException(
-                        'No fue posible registrar la inasistencia.'
-                    );
-                }
-
+            if ($this->inasistencias->registrarBloqueada(
+                $cita,
+                $ahora
+            )) {
                 continue;
             }
 
@@ -75,11 +77,11 @@ class DesactivacionCitasService
         }
 
         if ($citasCancelables !== []) {
-            $this->verificarInfraestructuraCola();
+            $this->notificaciones->verificarInfraestructuraCola();
         }
 
         foreach ($citasCancelables as $cita) {
-            if (!$cita->update([
+            if (! $cita->update([
                 'estadocita' => Cita::ESTADO_CANCELADA,
             ])) {
                 throw new RuntimeException(
@@ -87,43 +89,12 @@ class DesactivacionCitasService
                 );
             }
 
-            $this->encolarNotificacion($cita);
+            $this->notificaciones->notificarCancelacion(
+                $cita,
+                $motivo
+            );
         }
 
         return true;
-    }
-
-    private function verificarInfraestructuraCola(): void
-    {
-        $conexionPredeterminada = DB::getDefaultConnection();
-
-        $conexionCola = config(
-            'queue.connections.database.connection'
-        ) ?: $conexionPredeterminada;
-
-        if (
-            config('queue.connections.database.driver')
-            !== 'database'
-            || $conexionCola !== $conexionPredeterminada
-        ) {
-            throw new LogicException(
-                'La cola de notificaciones debe utilizar '
-                    . 'la misma conexión de base de datos '
-                    . 'que la transacción de cancelación.'
-            );
-        }
-    }
-
-    private function encolarNotificacion(Cita $cita): void
-    {
-        $job = new EnviarNotificacionCitaCancelada(
-            (int) $cita->idcita
-        );
-
-        $job->onConnection('database')
-            ->onQueue('notificaciones')
-            ->beforeCommit();
-
-        Bus::dispatch($job);
     }
 }

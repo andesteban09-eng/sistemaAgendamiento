@@ -4,7 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Cita;
 use App\Models\ProfesionalSalud;
-use App\Notifications\CitaReprogramadaNotification;
+use App\Services\Notificaciones\NotificacionesCitasService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -17,6 +17,7 @@ class EnviarNotificacionCitaReprogramada implements ShouldQueue
     use Queueable;
 
     public int $tries = 3;
+
     public int $timeout = 30;
 
     public function __construct(
@@ -36,52 +37,99 @@ class EnviarNotificacionCitaReprogramada implements ShouldQueue
 
     public function handle(): void
     {
-        $cita = Cita::with(['paciente.user', 'agenda.profesional.user', 'agenda.sede', 'servicio'])->find($this->idcita);
-        if (!$cita || !$cita->agenda) {
+        $notificaciones = app(
+            NotificacionesCitasService::class
+        );
+
+        $cita = Cita::with([
+            'paciente.user',
+            'agenda.profesional.user',
+            'agenda.sede',
+            'servicio',
+        ])->find($this->idcita);
+
+        if (! $cita || ! $cita->agenda) {
             return;
         }
 
         $actual = (int) $cita->agenda->idprofesionalsalud;
+
         if ($this->tipo === 'retirada') {
-            if ($actual === $this->idprofesional || (int) $cita->numreprogramaciones < $this->version) {
+            if (
+                $actual === $this->idprofesional
+                || (int) $cita->numreprogramaciones < $this->version
+            ) {
                 return;
             }
-            $usuario = ProfesionalSalud::with('user')->find($this->idprofesional)?->user;
+
+            $usuario = ProfesionalSalud::with('user')
+                ->find($this->idprofesional)?->user;
         } else {
-            if ($cita->estadocita !== Cita::ESTADO_PENDIENTE
+            if (
+                $cita->estadocita !== Cita::ESTADO_PENDIENTE
                 || (int) $cita->numreprogramaciones !== $this->version
                 || (int) $cita->idhorariodispo !== $this->idhorariodispo
-                || $cita->fechaHoraInicio()->lte(now('America/Bogota'))) {
+                || $cita->fechaHoraInicio()->lte(now('America/Bogota'))
+            ) {
                 return;
             }
+
             if ($this->tipo === 'paciente') {
-                $usuario = $cita->paciente?->user;
-            } elseif ($this->tipo === 'profesional' && $actual === $this->idprofesional) {
-                $usuario = $cita->agenda->profesional?->user;
+                $usuario = $notificaciones->destinatario(
+                    $cita,
+                    'paciente'
+                );
+            } elseif (
+                $this->tipo === 'profesional'
+                && $actual === $this->idprofesional
+            ) {
+                $usuario = $notificaciones->destinatario(
+                    $cita,
+                    'profesional'
+                );
             } else {
                 return;
             }
         }
 
-        $rol = $this->tipo === 'paciente' ? 'paciente' : 'profesional';
-        if (!$usuario || $usuario->estado !== 'activo' || $usuario->rol !== $rol
-            || !$usuario->hasVerifiedEmail() || !filter_var($usuario->email, FILTER_VALIDATE_EMAIL)) {
-            Log::warning('Destinatario de reprogramación no habilitado.', ['idcita' => $this->idcita, 'tipo' => $this->tipo]);
+        $rol = $this->tipo === 'paciente'
+            ? 'paciente'
+            : 'profesional';
+
+        if (
+            ! $notificaciones->destinatarioHabilitado(
+                $usuario,
+                $rol
+            )
+            || ! $notificaciones->correoValido($usuario)
+        ) {
+            Log::warning(
+                'Destinatario de reprogramación no habilitado.',
+                [
+                    'idcita' => $this->idcita,
+                    'tipo' => $this->tipo,
+                ]
+            );
+
             return;
         }
 
-        $nueva = $this->tipo === 'retirada' ? [] : [
-            'fecha' => $cita->fechaHoraInicio()->format('d/m/Y'),
-            'hora' => $cita->fechaHoraInicio()->format('g:i A'),
-            'sede' => $cita->agenda->sede?->nombre ?? 'Sede no disponible',
-        ];
         try {
-            Notification::route('mail', $usuario->email)->notify(new CitaReprogramadaNotification(
-                $this->idcita, $usuario->name, $cita->servicio?->nombre ?? 'Servicio no disponible',
-                $this->tipo, $this->version, $this->anterior, $nueva, $this->cambioProfesional
-            ));
+            Notification::route('mail', $usuario->email)
+                ->notify(
+                    $notificaciones->reprogramada(
+                        cita: $cita,
+                        usuario: $usuario,
+                        tipo: $this->tipo,
+                        version: $this->version,
+                        anterior: $this->anterior,
+                        cambioProfesional: $this->cambioProfesional
+                    )
+                );
         } catch (Throwable) {
-            throw new RuntimeException('No fue posible enviar la notificación de reprogramación.');
+            throw new RuntimeException(
+                'No fue posible enviar la notificación de reprogramación.'
+            );
         }
     }
 

@@ -3,15 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Paciente;
 use App\Models\User;
+use App\Rules\PasswordPolicy;
+use App\Rules\UserDataRules;
+use App\Services\Profile\ProfileService;
 use App\Services\Security\AccountSecurityService;
-use App\Services\Security\CredentialRevocationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
-use RuntimeException;
 
 class PacienteController extends Controller
 {
@@ -34,30 +32,28 @@ class PacienteController extends Controller
         return view('admin.pacientes.create');
     }
 
-    public function store(Request $request)
-    {
+    public function store(
+        Request $request,
+        AccountSecurityService $accounts,
+        ProfileService $profiles
+    ) {
         $datos = $this->validarDatos($request);
 
-        DB::transaction(function () use ($datos) {
-            $usuario = User::create([
-                'name' => $datos['name'],
-                'last_name' => $datos['last_name'],
-                'email' => $datos['email'],
-                'password' => Hash::make($datos['password']),
-                'rol' => 'paciente',
-                'estado' => 'activo',
-            ]);
+        DB::transaction(function () use (
+            $datos,
+            $accounts,
+            $profiles
+        ) {
+            $usuario = $accounts->createAccount(
+                $datos,
+                'paciente'
+            );
 
-            Paciente::create([
-                'tipodoc' => $datos['tipodoc'],
-                'numdoc' => $datos['numdoc'],
-                'telefono' => $datos['telefono'],
-                'direccion' => $datos['direccion'],
-                'ciudad' => $datos['ciudad'],
-                'fecharegistro' => now(),
-                'estadopaciente' => 'Activo',
-                'idusuario' => $usuario->id,
-            ]);
+            $profiles->savePatientProfile(
+                $usuario,
+                null,
+                $datos
+            );
         }, 3);
 
         return redirect()
@@ -97,7 +93,8 @@ class PacienteController extends Controller
     public function update(
         Request $request,
         User $paciente,
-        CredentialRevocationService $credentials
+        AccountSecurityService $accounts,
+        ProfileService $profiles
     ) {
         abort_unless($paciente->rol === 'paciente', 404);
 
@@ -109,7 +106,8 @@ class PacienteController extends Controller
         DB::transaction(function () use (
             $paciente,
             $datos,
-            $credentials
+            $accounts,
+            $profiles
         ) {
             $usuario = User::query()
                 ->whereKey($paciente->id)
@@ -125,52 +123,20 @@ class PacienteController extends Controller
                 ->lockForUpdate()
                 ->first();
 
-            $usuario->fill([
-                'name' => $datos['name'],
-                'last_name' => $datos['last_name'],
-                'email' => $datos['email'],
-            ]);
+            $accounts->updateAccount(
+                $usuario,
+                [
+                    'name' => $datos['name'],
+                    'last_name' => $datos['last_name'],
+                    'email' => $datos['email'],
+                ]
+            );
 
-            $correoModificado = $usuario->isDirty('email');
-
-            if ($correoModificado) {
-                $usuario->email_verified_at = null;
-            }
-
-            if (!$usuario->save()) {
-                throw new RuntimeException(
-                    'No fue posible actualizar '
-                        . 'la cuenta del paciente.'
-                );
-            }
-
-            if ($perfil === null) {
-                $perfil = new Paciente();
-
-                $perfil->fecharegistro = now();
-            }
-
-            $perfil->fill([
-                'tipodoc' => $datos['tipodoc'],
-                'numdoc' => $datos['numdoc'],
-                'telefono' => $datos['telefono'],
-                'direccion' => $datos['direccion'],
-                'ciudad' => $datos['ciudad'],
-                'estadopaciente' => $usuario->estado === 'activo'
-                    ? 'Activo'
-                    : 'Inactivo',
-            ]);
-
-            if (!$usuario->paciente()->save($perfil)) {
-                throw new RuntimeException(
-                    'No fue posible actualizar '
-                        . 'el perfil del paciente.'
-                );
-            }
-
-            if ($correoModificado) {
-                $credentials->revoke($usuario);
-            }
+            $profiles->savePatientProfile(
+                $usuario,
+                $perfil,
+                $datos
+            );
         }, 3);
 
         return redirect()
@@ -218,60 +184,26 @@ class PacienteController extends Controller
         Request $request,
         ?User $usuario = null
     ): array {
-        $emailUnico = Rule::unique('users', 'email');
-
-        $documentoUnico = Rule::unique(
-            'paciente',
-            'numdoc'
-        );
-
-        if ($usuario !== null) {
-            $emailUnico->ignore($usuario->id);
-
-            $perfil = $usuario->paciente;
-
-            if ($perfil !== null) {
-                $documentoUnico->ignore(
-                    $perfil->idpaciente,
-                    'idpaciente'
-                );
-            }
-        }
+        $perfil = $usuario?->paciente;
 
         $reglas = [
-            'name' => 'required|string|max:255',
+            ...UserDataRules::names(),
 
-            'last_name' => 'required|string|max:255',
+            'email' => UserDataRules::email(
+                unique: true,
+                user: $usuario
+            ),
 
-            'email' => [
-                'required',
-                'email',
-                'max:255',
-                $emailUnico,
-            ],
+            ...UserDataRules::patientDocument(
+                $perfil?->idpaciente
+            ),
 
-            'tipodoc' => 'required|string|max:40',
-
-            'numdoc' => [
-                'required',
-                'string',
-                'max:45',
-                $documentoUnico,
-            ],
-
-            'telefono' => 'required|string|max:20',
-
-            'direccion' => 'required|string|max:150',
-
-            'ciudad' => 'required|string|max:60',
+            ...UserDataRules::patientContact(),
         ];
 
         if ($usuario === null) {
-            $reglas['password'] = [
-                'required',
-                'string',
-                'min:8',
-            ];
+            $reglas['password'] =
+                PasswordPolicy::newPasswordRules();
         }
 
         return $request->validate($reglas);

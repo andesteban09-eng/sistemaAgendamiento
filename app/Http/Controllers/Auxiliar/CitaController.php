@@ -2,14 +2,14 @@
 
 namespace App\Http\Controllers\Auxiliar;
 
+use App\Exceptions\AgendamientoException;
 use App\Http\Controllers\Controller;
 use App\Models\Cita;
-use Illuminate\Http\Request;
-use Illuminate\View\View;
+use App\Services\Citas\GestionAtencionesService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\DB;
-use App\Services\Citas\InasistenciaCitasService;
+use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
 class CitaController extends Controller
 {
@@ -17,16 +17,16 @@ class CitaController extends Controller
     {
         $filtros = $request->validate([
             'documento' => ['nullable', 'string', 'max:100'],
-          'estado' => [
-    'nullable',
-    Rule::in([
-        Cita::ESTADO_PENDIENTE,
-        Cita::ESTADO_CONFIRMADA,
-        Cita::ESTADO_REALIZADA,
-        Cita::ESTADO_CANCELADA,
-        Cita::ESTADO_NO_ASISTIO,
-    ]),
-],
+            'estado' => [
+                'nullable',
+                Rule::in([
+                    Cita::ESTADO_PENDIENTE,
+                    Cita::ESTADO_CONFIRMADA,
+                    Cita::ESTADO_REALIZADA,
+                    Cita::ESTADO_CANCELADA,
+                    Cita::ESTADO_NO_ASISTIO,
+                ]),
+            ],
             'fecha' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
@@ -41,18 +41,18 @@ class CitaController extends Controller
         ])
             ->when(
                 $documento !== '',
-                fn($query) => $query->whereHas(
+                fn ($query) => $query->whereHas(
                     'paciente',
-                    fn($paciente) => $paciente->where('numdoc', $documento)
+                    fn ($paciente) => $paciente->where('numdoc', $documento)
                 )
             )
             ->when(
                 $request->filled('estado'),
-                fn($query) => $query->where('estadocita', $request->estado)
+                fn ($query) => $query->where('estadocita', $request->estado)
             )
             ->when(
                 $request->filled('fecha'),
-                fn($query) => $query->whereDate('fechacita', $request->fecha)
+                fn ($query) => $query->whereDate('fechacita', $request->fecha)
             )
             ->orderBy('fechacita')
             ->orderBy('idcita')
@@ -64,46 +64,16 @@ class CitaController extends Controller
 
     public function confirmar(
         Cita $cita,
-        InasistenciaCitasService $inasistencias
+        GestionAtencionesService $atenciones
     ): RedirectResponse {
         try {
-            $confirmada = DB::transaction(
-                function () use ($cita, $inasistencias) {
-                    $citaActual = Cita::query()
-                        ->where('idcita', $cita->idcita)
-                        ->lockForUpdate()
-                        ->firstOrFail();
-
-                    if (
-                        $citaActual->estadocita
-                        !== Cita::ESTADO_PENDIENTE
-                    ) {
-                        throw new \RuntimeException(
-                            'Solo se puede confirmar la llegada de una cita pendiente.'
-                        );
-                    }
-
-                    if ($inasistencias->haVencido($citaActual)) {
-                        $citaActual->update([
-                            'estadocita' => Cita::ESTADO_NO_ASISTIO,
-                        ]);
-
-                        return false;
-                    }
-
-                    $citaActual->update([
-                        'estadocita' => Cita::ESTADO_CONFIRMADA,
-                    ]);
-
-                    return true;
-                }
-            );
+            $confirmada = $atenciones->confirmar($cita);
 
             if (! $confirmada) {
                 return back()->with(
                     'error',
                     'El plazo para confirmar la llegada ha vencido. '
-                        . 'La cita fue registrada como inasistencia.'
+                        .'La cita fue registrada como inasistencia.'
                 );
             }
 
@@ -113,8 +83,18 @@ class CitaController extends Controller
                     'success',
                     'La llegada del paciente fue confirmada correctamente.'
                 );
+        } catch (AgendamientoException $e) {
+            return back()->with(
+                'error',
+                $e->getMessage()
+            );
         } catch (\RuntimeException $e) {
-            return back()->with('error', $e->getMessage());
+            report($e);
+
+            return back()->with(
+                'error',
+                'No fue posible confirmar la llegada del paciente.'
+            );
         }
     }
 }

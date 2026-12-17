@@ -2,11 +2,11 @@
 
 namespace App\Services\Sedes;
 
+use App\Exceptions\AgendamientoException;
 use App\Models\Sede;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use LogicException;
-use RuntimeException;
 
 class BloqueoSedesService
 {
@@ -33,8 +33,9 @@ class BloqueoSedesService
                 ->first();
 
             if (! $sede) {
-                throw new RuntimeException(
-                    'La sede seleccionada ya no existe.'
+                throw new AgendamientoException(
+                    'La sede seleccionada ya no existe.',
+                    'SEDE_NOT_FOUND'
                 );
             }
 
@@ -47,8 +48,9 @@ class BloqueoSedesService
     public function verificarActiva(Sede $sede): void
     {
         if ($sede->estadosede !== Sede::ESTADO_ACTIVO) {
-            throw new RuntimeException(
-                'La sede seleccionada no está disponible para nuevas reservas.'
+            throw new AgendamientoException(
+                'La sede seleccionada no está disponible para nuevas reservas.',
+                'SEDE_UNAVAILABLE'
             );
         }
     }

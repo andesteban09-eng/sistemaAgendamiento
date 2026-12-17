@@ -1,12 +1,13 @@
 <?php
 
-use App\Models\User;
-use Tests\Support\SigacTestSchema;
 use App\Models\Cita;
 use App\Models\Paciente;
 use App\Models\ProfesionalSalud;
 use App\Models\Sede;
+use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\SigacTestSchema;
 
 beforeEach(function () {
     SigacTestSchema::createCitas();
@@ -211,18 +212,17 @@ function crearContextoDashboard(): array
 function crearCitaDashboard(
     Paciente $paciente,
     array $contexto,
-    \Carbon\CarbonInterface $fecha,
+    CarbonInterface $fecha,
     string $estado = Cita::ESTADO_PENDIENTE
 ): Cita {
     $idhorario = DB::table('agenda')->insertGetId([
-        'idprofesionalsalud' =>
-        $contexto['profesional']->idprofesionalsalud,
+        'idprofesionalsalud' => $contexto['profesional']->idprofesionalsalud,
 
         'idsede' => $contexto['sede']->idsede,
 
         'fecha' => $fecha->toDateString(),
 
-        'horainicio' => '0 ' . $fecha->format('H:i:s'),
+        'horainicio' => '0 '.$fecha->format('H:i:s'),
 
         'consultorio' => '101',
     ], 'idhorariodispo');
@@ -420,38 +420,33 @@ test('dashboard serializes appointment with correct relations and timezone', fun
 
             'proxima_cita' => [
                 'idcita' => (int) $cita->idcita,
-
-                'fechacita' =>
-                '2026-12-15T09:30:00-05:00',
-
+                'idhorariodispo' => (int) $cita->idhorariodispo,
+                'fechacita' => '2026-12-15T09:30:00-05:00',
                 'estadocita' => 'Pendiente',
+                'detalle' => null,
+                'numreprogramaciones' => 0,
+                'reprogramaciones_restantes' => 3,
+                'puede_cancelar' => true,
+                'puede_editar_detalle' => true,
+                'puede_reprogramar' => true,
 
                 'servicio' => [
-                    'idservicio' =>
-                    (int) $contexto['idservicio'],
-
+                    'idservicio' => (int) $contexto['idservicio'],
                     'nombre' => 'Medicina General',
                 ],
 
                 'tipo_servicio' => [
-                    'idtiposervicio' =>
-                    (int) $contexto['idtiposervicio'],
-
+                    'idtiposervicio' => (int) $contexto['idtiposervicio'],
                     'nombre' => 'Consulta',
                 ],
 
                 'profesional' => [
-                    'idprofesionalsalud' =>
-                    (int) $contexto['profesional']
-                        ->idprofesionalsalud,
-
+                    'idprofesionalsalud' => (int) $contexto['profesional']->idprofesionalsalud,
                     'nombre' => 'Carlos Gomez',
                 ],
 
                 'sede' => [
-                    'idsede' =>
-                    (int) $contexto['sede']->idsede,
-
+                    'idsede' => (int) $contexto['sede']->idsede,
                     'nombre' => 'Sede principal',
                 ],
 

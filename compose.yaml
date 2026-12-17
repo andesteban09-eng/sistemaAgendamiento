@@ -53,6 +53,12 @@ services:
       - --max-time=3600
       - -v
     stop_grace_period: 60s
+    volumes:
+      - sigac-storage:/var/www/html/storage
+      - type: bind
+        source: C:/sigac-secrets/firebase-service-account.json
+        target: /run/secrets/firebase-service-account.json
+        read_only: true
 
  scheduler:
     <<: *laravel

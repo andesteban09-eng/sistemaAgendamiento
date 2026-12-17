@@ -1,11 +1,8 @@
 <?php
 
 use App\Models\User;
-use App\Models\OtpChallenge;
 use App\Livewire\Actions\Logout;
-use App\Services\Security\OtpService;
-use App\Services\Security\OtpRateLimiter;
-use App\Services\Security\PasswordSecurityService;
+use App\Services\Security\EmailVerificationService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
@@ -48,14 +45,8 @@ new #[Layout('layouts.guest')] class extends Component {
             return;
         }
 
-        if (!app(OtpRateLimiter::class)->allowIssue(request()->ip())) {
-            $this->addError('request', 'Demasiadas solicitudes. Intenta más tarde.');
-
-            return;
-        }
-
         try {
-            $challenge = app(OtpService::class)->issue($user, OtpChallenge::PURPOSE_EMAIL_VERIFICATION, session()->getId());
+            $challenge = app(EmailVerificationService::class)->issue($user, session()->getId(), request()->ip());
 
             session()->put(self::SESSION_KEY, [
                 'user_id' => $user->getKey(),
@@ -83,43 +74,11 @@ new #[Layout('layouts.guest')] class extends Component {
                 return;
             }
 
-            if (!app(OtpRateLimiter::class)->allowVerification(request()->ip())) {
-                $this->addError('otp', 'Demasiados intentos. Intenta más tarde.');
-
-                return;
-            }
-
-            $this->validate([
-                'otp' => ['required', 'regex:/\A[0-9]{6}\z/'],
-            ]);
-
             $state = session()->get(self::SESSION_KEY);
 
-            if ((string) ($state['user_id'] ?? '') !== (string) $user->getKey() || empty($state['challenge_id'])) {
-                $this->addError('otp', 'Solicita un código de seguridad.');
+            $challengeId = (string) ($state['user_id'] ?? '') === (string) $user->getKey() ? $state['challenge_id'] ?? '' : '';
 
-                return;
-            }
-
-            $challengeId = $state['challenge_id'];
-            $sessionId = session()->getId();
-
-            $verified = app(OtpService::class)->verify($user, $challengeId, OtpChallenge::PURPOSE_EMAIL_VERIFICATION, $sessionId, $this->otp);
-
-            if (!$verified) {
-                $this->addError('otp', 'El código no es válido o ha expirado.');
-
-                return;
-            }
-
-            $completed = app(PasswordSecurityService::class)->verifyEmail($user, $challengeId, $sessionId);
-
-            if (!$completed) {
-                $this->addError('otp', 'No fue posible completar la verificación. Solicita otro código.');
-
-                return;
-            }
-
+            app(EmailVerificationService::class)->verify($user, $challengeId, session()->getId(), $this->otp, request()->ip());
             session()->forget(self::SESSION_KEY);
 
             session()->regenerate();
@@ -155,6 +114,7 @@ new #[Layout('layouts.guest')] class extends Component {
     }
 };
 ?>
+
 
 
 <div class="sigac-auth-page sigac-auth-page-recovery sigac-auth-page-verification">

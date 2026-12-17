@@ -19,15 +19,7 @@
 
     $variantePerfil = $perfilCompleto ? 'success' : 'warning';
 
-    $tiposDocumento = [
-        'Cedula Ciudadania' => 'Cédula de Ciudadanía',
-        'Tarjeta Identidad' => 'Tarjeta de Identidad',
-        'Cedula Extranjeria' => 'Cédula de Extranjería',
-        'Pasaporte' => 'Pasaporte',
-        'Registro Civil' => 'Registro Civil',
-        'Permiso Proteccion Temporal' => 'Permiso de Protección Temporal',
-        'Otro' => 'Otro',
-    ];
+    $tiposDocumento = \App\Rules\UserDataRules::TIPOS_DOCUMENTO;
 @endphp
 
 {{-- Datos de acceso --}}
@@ -184,9 +176,7 @@
 
                 @foreach ($tiposDocumento as $valor => $etiqueta)
                     <option value="{{ $valor }}" @selected(old('tipodoc', $paciente?->tipodoc) === $valor)>
-
                         {{ $etiqueta }}
-
                     </option>
                 @endforeach
 
@@ -299,9 +289,7 @@
                 </label>
 
                 <div>
-
                     <x-sigac.status :label="$etiquetaEstado" :variant="$varianteEstado" />
-
                 </div>
 
                 <div class="form-text">
@@ -318,9 +306,7 @@
                 </label>
 
                 <div>
-
                     <x-sigac.status :label="$etiquetaVerificacion" :variant="$varianteVerificacion" />
-
                 </div>
 
             </div>
@@ -332,9 +318,7 @@
                 </label>
 
                 <div>
-
                     <x-sigac.status :label="$etiquetaPerfil" :variant="$variantePerfil" />
-
                 </div>
 
             </div>

@@ -4,6 +4,7 @@ namespace App\Services\Profesionales;
 
 use App\Models\Cita;
 use App\Models\ProfesionalSalud;
+use App\Notifications\CitaCanceladaNotification;
 use App\Services\Citas\DesactivacionCitasService;
 use Illuminate\Support\Facades\DB;
 
@@ -36,8 +37,7 @@ class GestionProfesionalesService
                 ->get($idprofesional);
 
             $profesionalActual->update([
-                'estadoprofesionalsalud' =>
-                ProfesionalSalud::ESTADO_ACTIVO,
+                'estadoprofesionalsalud' => ProfesionalSalud::ESTADO_ACTIVO,
             ]);
         }, 3);
     }
@@ -66,7 +66,7 @@ class GestionProfesionalesService
             }
 
             if (
-                !$solicitudAdministrativa
+                ! $solicitudAdministrativa
                 && $profesionalActual->estadoprofesionalsalud
                 !== ProfesionalSalud::ESTADO_PENDIENTE
             ) {
@@ -84,7 +84,10 @@ class GestionProfesionalesService
                 });
 
             $puedeDesactivarse = $this->desactivacionCitas
-                ->procesar($consulta);
+                ->procesar(
+                    $consulta,
+                    CitaCanceladaNotification::MOTIVO_PROFESIONAL
+                );
 
             $estado = $puedeDesactivarse
                 ? ProfesionalSalud::ESTADO_INACTIVO

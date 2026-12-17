@@ -72,13 +72,30 @@ test('inactive user cannot generate an access token', function () {
 test('unverified user cannot generate an access token', function () {
     $user = User::factory()->unverified()->create();
 
-    $this->postJson('/api/v1/tokens', [
+    $response = $this->postJson('/api/v1/tokens', [
         'email' => $user->email,
         'password' => 'password',
         'device_name' => 'Postman',
-    ])->assertForbidden();
+    ]);
 
-    expect($user->tokens()->count())->toBe(0);
+    $response
+        ->assertForbidden()
+        ->assertJsonPath('code', 'EMAIL_NOT_VERIFIED')
+        ->assertJsonPath(
+            'message',
+            'Debes verificar tu correo electrónico.'
+        )
+        ->assertJsonMissingPath('access_token')
+        ->assertJsonMissingPath('user');
+
+    expect($user->tokens()->count())->toBe(0)
+        ->and($user->fresh()->hasVerifiedEmail())->toBeFalse()
+        ->and(
+            $response->headers->hasCacheControlDirective('no-store')
+        )->toBeTrue()
+        ->and(
+            $response->headers->hasCacheControlDirective('private')
+        )->toBeTrue();
 });
 
 test('token creation requires valid input', function () {
@@ -184,4 +201,36 @@ test('token response does not expose sensitive user attributes', function () {
         ->assertCreated()
         ->assertJsonMissingPath('user.password')
         ->assertJsonMissingPath('user.remember_token');
+});
+
+test('invalid credentials do not disclose email verification status', function () {
+    $user = User::factory()->unverified()->create();
+
+    $this->postJson('/api/v1/tokens', [
+        'email' => $user->email,
+        'password' => 'wrong-password',
+        'device_name' => 'Postman',
+    ])
+        ->assertUnauthorized()
+        ->assertJsonMissingPath('code')
+        ->assertJsonMissingPath('access_token');
+
+    expect($user->tokens()->count())->toBe(0);
+});
+
+test('inactive unverified account cannot initiate email verification through login', function () {
+    $user = User::factory()->unverified()->create([
+        'estado' => 'inactivo',
+    ]);
+
+    $this->postJson('/api/v1/tokens', [
+        'email' => $user->email,
+        'password' => 'password',
+        'device_name' => 'Postman',
+    ])
+        ->assertUnauthorized()
+        ->assertJsonMissingPath('code')
+        ->assertJsonMissingPath('access_token');
+
+    expect($user->tokens()->count())->toBe(0);
 });

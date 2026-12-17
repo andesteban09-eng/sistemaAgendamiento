@@ -2,15 +2,15 @@
 
 namespace App\Models;
 
-use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable([
@@ -49,8 +49,20 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->hasOne(ProfesionalSalud::class, 'idusuario', 'id');
     }
+
     public function otpChallenges(): HasMany
     {
         return $this->hasMany(OtpChallenge::class, 'user_id');
+    }
+
+    public function hasCompletePatientProfile(): bool
+    {
+        return $this->rol === 'paciente'
+            && $this->paciente()->exists();
+    }
+
+    public function dispositivos(): HasMany
+    {
+        return $this->hasMany(Dispositivo::class);
     }
 }

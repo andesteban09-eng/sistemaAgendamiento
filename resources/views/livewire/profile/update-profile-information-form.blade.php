@@ -160,9 +160,9 @@ new class extends Component {
                             Selecciona una opción
                         </option>
 
-                        @foreach (ProfileService::TIPOS_DOCUMENTO as $tipo)
-                            <option value="{{ $tipo }}">
-                                {{ $tipo }}
+                        @foreach (ProfileService::TIPOS_DOCUMENTO as $valor => $etiqueta)
+                            <option value="{{ $valor }}">
+                                {{ $etiqueta }}
                             </option>
                         @endforeach
 

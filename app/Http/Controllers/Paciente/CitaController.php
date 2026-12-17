@@ -3,20 +3,16 @@
 namespace App\Http\Controllers\Paciente;
 
 use App\Http\Controllers\Controller;
-use App\Models\Agenda;
 use App\Models\Cita;
 use App\Models\Paciente;
-use App\Models\Servicio;
-use App\Models\TipoServicio;
-use Carbon\Carbon;
-use Exception;
+use App\Services\Citas\DisponibilidadService;
+use App\Services\Citas\GestionCitasService;
+use App\Services\Servicios\CatalogoServiciosService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
-use App\Services\Citas\GestionCitasService;
-use App\Services\Citas\DisponibilidadService;
 
 class CitaController extends Controller
 {
@@ -26,14 +22,14 @@ class CitaController extends Controller
 
         $citas = $paciente
             ? $paciente->citas()
-            ->with([
-                'servicio',
-                'tipoServicio',
-                'agenda.profesional.user',
-                'agenda.sede',
-            ])
-            ->orderBy('fechacita', 'desc')
-            ->get()
+                ->with([
+                    'servicio',
+                    'tipoServicio',
+                    'agenda.profesional.user',
+                    'agenda.sede',
+                ])
+                ->orderBy('fechacita', 'desc')
+                ->get()
             : collect();
 
         return view(
@@ -42,35 +38,29 @@ class CitaController extends Controller
         );
     }
 
-    public function create(): View
-    {
-        $tiposServicio = TipoServicio::where(
-            'estadotiposervicio',
-            'Activo'
-        )
-            ->with([
-                'servicios' => function ($query) {
-                    $query->where(
-                        'estadoservicio',
-                        'Activo'
-                    );
-                }
-            ])
-            ->get();
-
+    public function create(
+        CatalogoServiciosService $catalogo
+    ): View {
         return view(
             'Paciente.citas.create',
-            compact('tiposServicio')
+            [
+                'tiposServicio' => $catalogo->catalogoCompleto(),
+            ]
         );
     }
 
     public function horarios(
         $idservicio,
         DisponibilidadService $disponibilidad
-    ): \Illuminate\Http\JsonResponse {
+    ): JsonResponse {
+        $paciente = Auth::user()->paciente;
+
+        abort_unless($paciente, 403);
+
         $horarios = $disponibilidad->consultarHorarios(
-            (int) $idservicio,
-            now('America/Bogota')
+            idservicio: (int) $idservicio,
+            limite: now('America/Bogota'),
+            idpaciente: (int) $paciente->idpaciente
         );
 
         return response()->json($horarios);
@@ -125,6 +115,7 @@ class CitaController extends Controller
                 'Tu cita fue agendada correctamente.'
             );
     }
+
     public function show(Cita $cita)
     {
         $paciente = Paciente::where('idusuario', Auth::id())
@@ -137,7 +128,6 @@ class CitaController extends Controller
 
         return view('Paciente.citas.show', compact('cita'));
     }
-
 
     public function edit(
         Cita $cita,
@@ -194,7 +184,6 @@ class CitaController extends Controller
             )
         );
     }
-
 
     public function update(
         Request $request,

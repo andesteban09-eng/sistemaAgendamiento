@@ -2,9 +2,9 @@
 
 namespace App\Http\Requests\Api\V1;
 
-use Illuminate\Foundation\Http\FormRequest;
+use App\Rules\PasswordPolicy;
 
-class StoreTokenRequest extends FormRequest
+class StoreTokenRequest extends StrictFormRequest
 {
     public function authorize(): bool
     {
@@ -22,18 +22,7 @@ class StoreTokenRequest extends FormRequest
                 'max:255',
             ],
 
-            'password' => [
-                'bail',
-                'required',
-                'string',
-                function ($attribute, $value, $fail) {
-                    if (strlen($value) > 72) {
-                        $fail(
-                            'La contraseña no puede superar los 72 bytes.'
-                        );
-                    }
-                },
-            ],
+            'password' => PasswordPolicy::credentialsRules(),
 
             'device_name' => [
                 'bail',

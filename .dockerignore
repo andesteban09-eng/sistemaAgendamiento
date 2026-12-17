@@ -30,3 +30,7 @@ database/*.sqlite*
 .cursor/
 .phpunit.cache/
 .phpunit.result.cache
+# Firebase administrative credentials
+**/*firebase-adminsdk*.json
+**/*service-account*.json
+**/*service_account*.json

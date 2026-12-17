@@ -19,7 +19,7 @@ class EnsurePatientProfileIsComplete
             403
         );
 
-        if ($user->paciente()->exists()) {
+        if ($user->hasCompletePatientProfile()) {
             return $next($request);
         }
 

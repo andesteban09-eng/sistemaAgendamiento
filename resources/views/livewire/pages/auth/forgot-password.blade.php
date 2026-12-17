@@ -1,9 +1,5 @@
 <?php
 
-use App\Models\User;
-use App\Models\OtpChallenge;
-use App\Services\Security\OtpService;
-use App\Services\Security\OtpRateLimiter;
 use App\Services\Security\PasswordSecurityService;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -26,52 +22,36 @@ new #[Layout('layouts.guest')] class extends Component {
     {
         $this->resetValidation();
 
+        if ($this->step !== 1 && $this->step !== 2) {
+            return;
+        }
+
         $this->email = Str::lower(trim($this->email));
 
         $this->validate([
             'email' => ['required', 'string', 'email', 'max:255'],
         ]);
 
-        $limiter = app(OtpRateLimiter::class);
+        $previous = session()->get(self::SESSION_KEY);
 
-        if (!$limiter->allowIssue(request()->ip())) {
-            $this->addError('email', 'Demasiadas solicitudes. Intenta más tarde.');
+        $service = app(PasswordSecurityService::class);
+
+        try {
+            $challenge = $service->requestRecovery($this->email, session()->getId(), request()->ip());
+
+            if ($challenge === null && ($previous['email'] ?? null) === $this->email && !empty($previous['challenge_id'])) {
+                $challenge = $service->findPendingRecovery($this->email, $previous['challenge_id'], session()->getId());
+            }
+        } catch (ValidationException $exception) {
+            $this->addError('email', $exception->errors()['otp'][0] ?? 'Demasiadas solicitudes. Intenta más tarde.');
 
             return;
         }
 
-        $previous = session()->get(self::SESSION_KEY);
-
-        // Mantener el desafío anterior si el reenvío
-        // es rechazado por el límite de solicitudes.
-        $state = [
+        session()->put(self::SESSION_KEY, [
             'email' => $this->email,
-            'user_id' => null,
-            'challenge_id' => null,
-        ];
-
-        if (($previous['email'] ?? null) === $this->email) {
-            $state = $previous;
-        }
-
-        $user = User::query()->where('email', $this->email)->where('estado', 'activo')->whereNotNull('email_verified_at')->first();
-
-        if ($user !== null) {
-            try {
-                $challenge = app(OtpService::class)->issue($user, OtpChallenge::PURPOSE_PASSWORD_RESET, session()->getId());
-
-                $state = [
-                    'email' => $this->email,
-                    'user_id' => $user->getKey(),
-                    'challenge_id' => $challenge->getKey(),
-                ];
-            } catch (ValidationException $exception) {
-                // No revelar si la cuenta existe,
-                // está bloqueada o alcanzó sus límites.
-            }
-        }
-
-        session()->put(self::SESSION_KEY, $state);
+            'challenge_id' => $challenge?->getKey(),
+        ]);
 
         $this->reset('otp', 'password', 'password_confirmation');
 
@@ -82,42 +62,18 @@ new #[Layout('layouts.guest')] class extends Component {
     {
         $this->resetValidation();
 
+        if ($this->step !== 2) {
+            return;
+        }
+
         try {
-            $limiter = app(OtpRateLimiter::class);
-
-            if (!$limiter->allowVerification(request()->ip())) {
-                $this->addError('otp', 'Demasiados intentos. Intenta más tarde.');
-
-                return;
-            }
-
-            $this->validate([
-                'otp' => ['required', 'regex:/\A[0-9]{6}\z/'],
-            ]);
-
             $state = session()->get(self::SESSION_KEY);
 
-            $user = $this->recoveryUser();
-
-            if ($user === null || empty($state['challenge_id'])) {
-                $this->invalidOtp();
-
-                return;
-            }
-
-            try {
-                $verified = app(OtpService::class)->verify($user, $state['challenge_id'], OtpChallenge::PURPOSE_PASSWORD_RESET, session()->getId(), $this->otp);
-            } catch (ValidationException $exception) {
-                $verified = false;
-            }
-
-            if (!$verified) {
-                $this->invalidOtp();
-
-                return;
-            }
+            app(PasswordSecurityService::class)->verifyRecovery($state['challenge_id'] ?? '', session()->getId(), $this->otp, request()->ip());
 
             $this->step = 3;
+        } catch (ValidationException $exception) {
+            $this->setErrorBag($exception->validator->errors());
         } finally {
             $this->reset('otp');
         }
@@ -127,22 +83,16 @@ new #[Layout('layouts.guest')] class extends Component {
     {
         $this->resetValidation();
 
+        if ($this->step !== 3) {
+            return;
+        }
+
         try {
             $state = session()->get(self::SESSION_KEY);
 
-            $user = $this->recoveryUser();
+            $completed = app(PasswordSecurityService::class)->confirmRecovery($state['challenge_id'] ?? '', session()->getId(), $this->password, $this->password_confirmation);
 
-            if ($user === null || empty($state['challenge_id'])) {
-                $this->restart();
-
-                $this->addError('email', 'La autorización no está disponible. Solicita otro código.');
-
-                return;
-            }
-
-            $result = app(PasswordSecurityService::class)->resetPassword($user, $state['challenge_id'], session()->getId(), $this->password, $this->password_confirmation);
-
-            if (!$result) {
+            if (!$completed) {
                 $this->step = 2;
 
                 $this->addError('otp', 'La autorización no es válida o ha expirado. Solicita otro código.');
@@ -165,15 +115,7 @@ new #[Layout('layouts.guest')] class extends Component {
     {
         $state = session()->get(self::SESSION_KEY);
 
-        $user = $this->recoveryUser();
-
-        if ($user !== null && !empty($state['challenge_id'])) {
-            try {
-                app(OtpService::class)->revoke($user, $state['challenge_id'], OtpChallenge::PURPOSE_PASSWORD_RESET, session()->getId());
-            } catch (ValidationException $exception) {
-                // La cuenta ya no cumple las condiciones.
-            }
-        }
+        app(PasswordSecurityService::class)->revokeRecovery($state['challenge_id'] ?? '', session()->getId());
 
         session()->forget(self::SESSION_KEY);
 
@@ -183,26 +125,8 @@ new #[Layout('layouts.guest')] class extends Component {
 
         $this->step = 1;
     }
-
-    private function recoveryUser(): ?User
-    {
-        $state = session()->get(self::SESSION_KEY);
-
-        if (empty($state['user_id'])) {
-            return null;
-        }
-
-        return User::query()->whereKey($state['user_id'])->where('email', $state['email'])->where('estado', 'activo')->whereNotNull('email_verified_at')->first();
-    }
-
-    private function invalidOtp(): void
-    {
-        $this->addError('otp', 'El código no es válido o ha expirado.');
-    }
 };
-
 ?>
-
 
 <div class="sigac-auth-page sigac-auth-page-recovery">
 
@@ -371,8 +295,9 @@ new #[Layout('layouts.guest')] class extends Component {
 
                         <p class="sigac-recovery-hint">
                             <i class="bi bi-clock"></i>
-                            El código tiene una vigencia
-                            de 5 minutos.
+                            El código tiene una vigencia de
+                            {{ config('otp.expiration_minutes') }}
+                            minutos.
                         </p>
 
                         <button type="submit" class="btn sigac-auth-submit w-100" wire:loading.attr="disabled">
@@ -403,8 +328,9 @@ new #[Layout('layouts.guest')] class extends Component {
                     </div>
 
                     <p class="sigac-recovery-hint text-center">
-                        Espera al menos 60 segundos
-                        antes de solicitar otro código.
+                        Espera al menos
+                        {{ config('otp.resend_seconds') }}
+                        segundos antes de solicitar otro código.
                     </p>
 
                     <div class="sigac-auth-links">

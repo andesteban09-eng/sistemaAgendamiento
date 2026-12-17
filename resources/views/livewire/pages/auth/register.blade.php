@@ -1,10 +1,7 @@
 <?php
 
-use App\Models\User;
-use Illuminate\Auth\Events\Registered;
+use App\Services\Security\RegistrationService;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rules;
 use Livewire\Volt\Component;
 
 new class extends Component {
@@ -13,23 +10,16 @@ new class extends Component {
     public string $email = '';
     public string $password = '';
     public string $password_confirmation = '';
-    /**
-     * Handle an incoming registration request.
-     */
+
     public function register(): void
     {
-        $validated = $this->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'last_name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:' . User::class],
-            'password' => ['required', 'string', 'confirmed', Rules\Password::defaults()],
+        $user = app(RegistrationService::class)->register([
+            'name' => $this->name,
+            'last_name' => $this->last_name,
+            'email' => $this->email,
+            'password' => $this->password,
+            'password_confirmation' => $this->password_confirmation,
         ]);
-
-        $validated['password'] = Hash::make($validated['password']);
-        $validated['rol'] = 'paciente';
-        $validated['estado'] = 'activo';
-
-        $user = User::create($validated);
 
         Auth::login($user);
 

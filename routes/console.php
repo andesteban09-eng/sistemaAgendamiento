@@ -15,3 +15,7 @@ Schedule::command('sigac:citas-inasistencias')
 Schedule::command('sigac:procesar-desactivaciones')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('sigac:citas-recordatorios')
+    ->everyMinute()
+    ->withoutOverlapping();

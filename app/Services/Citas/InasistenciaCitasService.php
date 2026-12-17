@@ -3,14 +3,23 @@
 namespace App\Services\Citas;
 
 use App\Models\Cita;
-use Carbon\Carbon;
+use App\Services\Notificaciones\NotificacionesCitasService;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
+use LogicException;
+use RuntimeException;
 
 class InasistenciaCitasService
 {
-    public function haVencido(Cita $cita): bool
-    {
-        return now('America/Bogota')->gte(
+    public function __construct(
+        private readonly NotificacionesCitasService $notificaciones
+    ) {}
+
+    public function haVencido(
+        Cita $cita,
+        ?CarbonInterface $ahora = null
+    ): bool {
+        return ($ahora ?? now('America/Bogota'))->gte(
             $cita->fechaHoraInicio()
         );
     }
@@ -23,23 +32,48 @@ class InasistenciaCitasService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (
-                $citaActual->estadocita
-                !== Cita::ESTADO_PENDIENTE
-            ) {
-                return false;
-            }
+            return $this->registrarBloqueada(
+                $citaActual
+            );
+        }, 3);
+    }
 
-            if (! $this->haVencido($citaActual)) {
-                return false;
-            }
+    /**
+     * Registra la inasistencia de una cita previamente
+     * bloqueada mediante lockForUpdate por el llamador.
+     */
+    public function registrarBloqueada(
+        Cita $cita,
+        ?CarbonInterface $ahora = null
+    ): bool {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException(
+                'El registro de inasistencia requiere '
+                    .'una transacción activa.'
+            );
+        }
 
-            $citaActual->update([
-                'estadocita' => Cita::ESTADO_NO_ASISTIO,
-            ]);
+        if ($cita->estadocita !== Cita::ESTADO_PENDIENTE) {
+            return false;
+        }
 
-            return true;
-        });
+        if (! $this->haVencido($cita, $ahora)) {
+            return false;
+        }
+
+        if (! $cita->update([
+            'estadocita' => Cita::ESTADO_NO_ASISTIO,
+        ])) {
+            throw new RuntimeException(
+                'No fue posible registrar la inasistencia.'
+            );
+        }
+
+        $this->notificaciones->notificarCambioEstado(
+            $cita
+        );
+
+        return true;
     }
 
     public function procesarVencidas(): int

@@ -4,12 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Rules\PasswordPolicy;
+use App\Rules\UserDataRules;
 use App\Services\Security\AccountSecurityService;
-use App\Services\Security\CredentialRevocationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
 
 class AuxiliarController extends Controller
 {
@@ -31,18 +30,16 @@ class AuxiliarController extends Controller
         return view('admin.auxiliares.create');
     }
 
-    public function store(Request $request)
-    {
+    public function store(
+        Request $request,
+        AccountSecurityService $accounts
+    ) {
         $datos = $this->validarDatos($request);
 
-        User::create([
-            'name' => $datos['name'],
-            'last_name' => $datos['last_name'],
-            'email' => $datos['email'],
-            'password' => Hash::make($datos['password']),
-            'rol' => 'auxiliar',
-            'estado' => 'activo',
-        ]);
+        $accounts->createAccount(
+            $datos,
+            'auxiliar'
+        );
 
         return redirect()
             ->route('admin.auxiliares.index')
@@ -75,7 +72,7 @@ class AuxiliarController extends Controller
     public function update(
         Request $request,
         User $auxiliar,
-        CredentialRevocationService $credentials
+        AccountSecurityService $accounts
     ) {
         abort_unless($auxiliar->rol === 'auxiliar', 404);
 
@@ -87,7 +84,7 @@ class AuxiliarController extends Controller
         DB::transaction(function () use (
             $auxiliar,
             $datos,
-            $credentials
+            $accounts
         ) {
             $usuario = User::query()
                 ->whereKey($auxiliar->id)
@@ -99,36 +96,10 @@ class AuxiliarController extends Controller
                 404
             );
 
-            $usuario->fill([
-                'name' => $datos['name'],
-                'last_name' => $datos['last_name'],
-                'email' => $datos['email'],
-            ]);
-
-            $correoModificado = $usuario->isDirty('email');
-
-            $passwordModificado =
-                !empty($datos['password'])
-                && !Hash::check(
-                    $datos['password'],
-                    $usuario->password
-                );
-
-            if ($correoModificado) {
-                $usuario->email_verified_at = null;
-            }
-
-            if ($passwordModificado) {
-                $usuario->password = Hash::make(
-                    $datos['password']
-                );
-            }
-
-            $usuario->save();
-
-            if ($correoModificado || $passwordModificado) {
-                $credentials->revoke($usuario);
-            }
+            $accounts->updateAccount(
+                $usuario,
+                $datos
+            );
         }, 3);
 
         return redirect()
@@ -176,29 +147,17 @@ class AuxiliarController extends Controller
         Request $request,
         ?User $usuario = null
     ): array {
-        $emailUnico = Rule::unique('users', 'email');
-
-        if ($usuario !== null) {
-            $emailUnico->ignore($usuario->id);
-        }
-
         return $request->validate([
-            'name' => 'required|string|max:255',
+            ...UserDataRules::names(),
 
-            'last_name' => 'required|string|max:255',
+            'email' => UserDataRules::email(
+                unique: true,
+                user: $usuario
+            ),
 
-            'email' => [
-                'required',
-                'email',
-                'max:255',
-                $emailUnico,
-            ],
-
-            'password' => [
-                $usuario ? 'nullable' : 'required',
-                'string',
-                'min:8',
-            ],
+            'password' => PasswordPolicy::newPasswordRules(
+                $usuario === null
+            ),
         ]);
     }
 }

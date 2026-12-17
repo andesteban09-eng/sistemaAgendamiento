@@ -4,90 +4,45 @@ namespace App\Http\Controllers\Profesional;
 
 use App\Http\Controllers\Controller;
 use App\Models\Cita;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
+use App\Services\Citas\GestionAtencionesService;
+use App\Services\Dashboards\ProfesionalDashboardService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
-use App\Models\ProfesionalSalud;
 
 class ProfesionalDashboardController extends Controller
 {
     public function index(): View
     {
         $usuario = Auth::user();
-        $profesional = $usuario->profesional;
 
-        abort_unless($usuario->estado === 'activo', 403);
+        $dashboard = app(ProfesionalDashboardService::class);
 
-        $perfilActivo = $profesional?->estaHabilitado() ?? false;
-
-        $puedeAtender =
-            $profesional?->puedeFinalizarAtenciones() ?? false;
-
-        $estadoOperativo =
-            $profesional?->estadoprofesionalsalud;
-
-        $ahora = now('America/Bogota');
-        // Inicializar siempre la colección.
-        $citasRaw = collect();
-
-        if ($profesional) {
-            $citasRaw = Cita::whereHas('agenda', function ($query) use ($profesional) {
-                $query->where(
-                    'idprofesionalsalud',
-                    $profesional->idprofesionalsalud
-                );
-            })
-                ->with([
-                    'servicio',
-                    'paciente.user',
-                    'agenda.sede',
-                ])
-                ->orderBy('fechacita')
-                ->orderBy('idcita')
-                ->get();
-        }
-
-        // Indicadores de la jornada.
-
-        $citasJornada = $citasRaw->filter(
-            fn($cita) => $cita->fechacita?->isSameDay($ahora)
+        $datos = $dashboard->consultar(
+            $usuario,
+            incluirCalendario: true
         );
 
-        $citasHoy = $citasJornada->count();
+        $puedeAtender = $datos['puedeAtender'];
 
-        $citasPendientes = $citasJornada
-            ->where('estadocita', 'Pendiente')
-            ->count();
+        // Transformación exclusiva de FullCalendar.
 
-        $citasConfirmadas = $citasJornada
-            ->where('estadocita', 'Confirmada')
-            ->count();
-
-        $citasRealizadas = $citasJornada
-            ->whereIn('estadocita', ['Realizada', 'Atendida'])
-            ->count();
-
-        $citasCanceladas = $citasJornada
-            ->where('estadocita', 'Cancelada')
-            ->count();
-
-        // Eventos de FullCalendar.
-
-        $citas = $citasRaw->map(function ($cita) use ($puedeAtender) {
-
+        $transformarCita = function (Cita $cita) use (
+            $dashboard,
+            $puedeAtender
+        ) {
             $color = match ($cita->estadocita) {
-                'Pendiente' => '#a16207',
-                'Confirmada' => '#087e98',
-                'Realizada', 'Atendida' => '#15803d',
-                'Cancelada' => '#b91c1c',
+                Cita::ESTADO_PENDIENTE => '#a16207',
+                Cita::ESTADO_CONFIRMADA => '#087e98',
+                Cita::ESTADO_REALIZADA, 'Atendida' => '#15803d',
+                Cita::ESTADO_CANCELADA => '#b91c1c',
                 default => '#64748b',
             };
 
             $usuarioPaciente = $cita->paciente?->user;
 
             $pacienteNombre = trim(
-                ($usuarioPaciente?->name ?? '') . ' ' .
+                ($usuarioPaciente?->name ?? '').' '.
                     ($usuarioPaciente?->last_name ?? '')
             );
 
@@ -97,15 +52,19 @@ class ProfesionalDashboardController extends Controller
             $servicioNombre =
                 $cita->servicio?->nombre ?? 'Sin servicio';
 
-            $puedeRealizar =
+            $puedeRealizar = $dashboard->puedeRealizar(
+                $cita,
                 $puedeAtender
-                && $cita->estadocita === Cita::ESTADO_CONFIRMADA;
+            );
+
+            $fechaHora = $cita->fechaHoraInicio();
+
             return [
                 'id' => (string) $cita->idcita,
 
                 'title' => "{$pacienteNombre} - {$servicioNombre}",
 
-                'start' => $cita->fechacita?->format('Y-m-d\TH:i:s'),
+                'start' => $fechaHora->format('Y-m-d\TH:i:s'),
 
                 'color' => $color,
 
@@ -117,9 +76,9 @@ class ProfesionalDashboardController extends Controller
 
                 'observacion' => $cita->detalle,
 
-                'fecha' => $cita->fechacita?->format('d/m/Y'),
+                'fecha' => $fechaHora->format('d/m/Y'),
 
-                'hora' => $cita->fechacita?->format('g:i A'),
+                'hora' => $fechaHora->format('g:i A'),
 
                 'sede' => $cita->agenda?->sede?->nombre,
 
@@ -131,115 +90,38 @@ class ProfesionalDashboardController extends Controller
                     ? route('profesional.citas.realizar', $cita)
                     : null,
             ];
-        })->values();
+        };
 
-        // Próxima cita programada.
+        $datos['citas'] = $datos['citasRaw']
+            ->map($transformarCita)
+            ->values();
 
-        $proximaCitaRaw = $citasRaw->first(
-            fn($cita) =>
-            $cita->fechacita &&
-                $cita->fechacita->gte($ahora) &&
-                in_array(
-                    $cita->estadocita,
-                    ['Pendiente', 'Confirmada'],
-                    true
-                )
-        );
-
-        $proximaCita = $proximaCitaRaw
-            ? $citas->firstWhere(
-                'id',
-                (string) $proximaCitaRaw->idcita
-            )
+        $datos['proximaCita'] = $datos['proximaCita']
+            ? $transformarCita($datos['proximaCita'])
             : null;
 
-        // Citas confirmadas correspondientes al día de hoy.
+        $datos['citasPorAtender'] = $datos['citasPorAtender']
+            ->map($transformarCita)
+            ->values();
 
-        $citasPorAtender = $citas->filter(
-            fn($cita) =>
-            $cita['estadoCita'] === 'Confirmada' &&
-                $cita['fecha'] === $ahora->format('d/m/Y')
-        )->values();
+        unset($datos['citasRaw']);
 
-        // Todas las variables se entregan siempre a Blade.
-
-        return view('profesional.dashboardProfesional', compact(
-            'perfilActivo',
-            'citas',
-            'citasHoy',
-            'citasPendientes',
-            'citasConfirmadas',
-            'citasRealizadas',
-            'citasCanceladas',
-            'proximaCita',
-            'citasPorAtender',
-            'puedeAtender',
-            'estadoOperativo',
-        ));
+        return view(
+            'profesional.dashboardProfesional',
+            $datos
+        );
     }
 
-    public function realizar(Cita $cita): RedirectResponse
-    {
-        $usuario = Auth::user();
-        $profesional = $usuario->profesional;
-
-        abort_unless(
-            $usuario->rol === 'profesional'
-                && $usuario->estado === 'activo'
-                && $profesional,
-            403
+    public function realizar(
+        Cita $cita,
+        GestionAtencionesService $gestionAtenciones
+    ): RedirectResponse {
+        $realizada = $gestionAtenciones->realizar(
+            Auth::user(),
+            (int) $cita->idcita
         );
 
-        $realizada = DB::transaction(function () use (
-            $cita,
-            $profesional
-        ) {
-            $profesionalActual = ProfesionalSalud::query()
-                ->whereKey($profesional->getKey())
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            abort_unless(
-                $profesionalActual->puedeFinalizarAtenciones(),
-                403
-            );
-
-            $citaActual = Cita::query()
-                ->where('idcita', $cita->idcita)
-                ->whereHas('agenda', function ($query) use (
-                    $profesionalActual
-                ) {
-                    $query->where(
-                        'idprofesionalsalud',
-                        $profesionalActual->idprofesionalsalud
-                    );
-                })
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            $agenda = $citaActual->agenda()
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            abort_unless(
-                (string) $agenda->idprofesionalsalud
-                    === (string) $profesionalActual->idprofesionalsalud,
-                403
-            );
-
-            if (
-                $citaActual->estadocita
-                !== Cita::ESTADO_CONFIRMADA
-            ) {
-                return false;
-            }
-
-            return $citaActual->update([
-                'estadocita' => Cita::ESTADO_REALIZADA,
-            ]);
-        }, 3);
-
-        if (!$realizada) {
+        if (! $realizada) {
             return redirect()
                 ->route('dashboard')
                 ->with(
