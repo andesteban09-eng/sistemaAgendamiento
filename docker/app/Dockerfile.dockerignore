@@ -33,3 +33,7 @@ docker/php/oracle/
 .codex/
 .zed/
 .nova/
+# Firebase administrative credentials
+**/*firebase-adminsdk*.json
+**/*service-account*.json
+**/*service_account*.json
