@@ -159,7 +159,7 @@ beforeEach(function () {
         'idprofesionalsalud' => $this->profesional->idprofesionalsalud,
         'idsede' => $this->sede->idsede,
         'fecha' => $fecha->format('Y-m-d'),
-        'horainicio' => '0 '.$fecha->format('H:i:s'),
+        'horainicio' => '0 ' . $fecha->format('H:i:s'),
         'consultorio' => '101',
     ], 'idhorariodispo');
 
@@ -242,14 +242,14 @@ it('rolls back appointment and jobs together', function () {
 
 it('rejects a different queue database', function () {
     config(['queue.connections.database.connection' => 'otra_conexion']);
-    expect(fn () => $this->gestion->agendar($this->paciente, $this->datos))
+    expect(fn() => $this->gestion->agendar($this->paciente, $this->datos))
         ->toThrow(LogicException::class);
     expect(Cita::count())->toBe(0)->and(jobsAgendamiento())->toBe(0);
 });
 
 it('does not enqueue jobs for rejected bookings', function () {
     $this->datos['idservicio'] = 999999;
-    expect(fn () => $this->gestion->agendar($this->paciente, $this->datos))
+    expect(fn() => $this->gestion->agendar($this->paciente, $this->datos))
         ->toThrow(RuntimeException::class);
     expect(Cita::count())->toBe(0)->and(jobsAgendamiento())->toBe(0);
 });
@@ -322,7 +322,7 @@ it('does not notify an unverified or inactive recipient', function (array $cambi
 
     Notification::assertSentOnDemand(
         CitaAgendadaNotification::class,
-        fn ($notification, $channels, $notifiable) => $notification->esProfesional
+        fn($notification, $channels, $notifiable) => $notification->esProfesional
             && $channels === ['mail']
             && $notifiable->routes['mail'] === $this->usuarioProfesional->email
     );
@@ -354,7 +354,7 @@ it('preserves the booking when SMTP fails', function () {
     $dispatcher = Mockery::mock(Dispatcher::class);
     $dispatcher->shouldReceive('send')->once()->andThrow(new RuntimeException('SMTP no disponible.'));
     app()->instance(Dispatcher::class, $dispatcher);
-    expect(fn () => ejecutarJobAgendamiento($cita, 'paciente'))
+    expect(fn() => ejecutarJobAgendamiento($cita, 'paciente'))
         ->toThrow(RuntimeException::class, 'No fue posible enviar la notificación de agendamiento.');
     expect($cita->fresh()->estadocita)->toBe('Pendiente')
         ->and(jobsAgendamiento())->toBe(2);
@@ -374,8 +374,8 @@ function horarioReprogramacion($contexto, int $dias = 5, ?int $idprofesional = n
 function trabajosReprogramacion(): array
 {
     return DB::table('jobs')->where('queue', 'notificaciones')->orderBy('id')->get()
-        ->map(fn ($fila) => unserialize(json_decode($fila->payload, true)['data']['command']))
-        ->filter(fn ($job) => $job instanceof EnviarNotificacionCitaReprogramada)->values()->all();
+        ->map(fn($fila) => unserialize(json_decode($fila->payload, true)['data']['command']))
+        ->filter(fn($job) => $job instanceof EnviarNotificacionCitaReprogramada)->values()->all();
 }
 
 it('persists and sends two rescheduling notifications', function () {
@@ -445,8 +445,8 @@ it('notifies the former and new professional when assignment changes', function 
         $job->handle();
     }
     Notification::assertSentOnDemandTimes(CitaReprogramadaNotification::class, 3);
-    Notification::assertSentOnDemand(CitaReprogramadaNotification::class, fn ($n, $c, $r) => $n->tipo === 'retirada' && $r->routes['mail'] === $this->usuarioProfesional->email);
-    Notification::assertSentOnDemand(CitaReprogramadaNotification::class, fn ($n, $c, $r) => $n->tipo === 'profesional' && $r->routes['mail'] === $usuario->email);
+    Notification::assertSentOnDemand(CitaReprogramadaNotification::class, fn($n, $c, $r) => $n->tipo === 'retirada' && $r->routes['mail'] === $this->usuarioProfesional->email);
+    Notification::assertSentOnDemand(CitaReprogramadaNotification::class, fn($n, $c, $r) => $n->tipo === 'profesional' && $r->routes['mail'] === $usuario->email);
 });
 
 it('persists booking notifications for both recipients', function () {
@@ -531,7 +531,7 @@ it('does not persist appointments or notifications for inactive professionals', 
         'estado' => 'inactivo',
     ])->save();
 
-    expect(fn () => $this->gestion->agendar(
+    expect(fn() => $this->gestion->agendar(
         $this->paciente,
         $this->datos
     ))->toThrow(
@@ -797,7 +797,7 @@ it('preserves each successive rescheduling event', function () {
     $notificaciones = $this->usuarioPaciente->notifications()
         ->where('type', CitaReprogramadaNotification::class)
         ->get()
-        ->sortBy(fn ($n) => $n->data['numreprogramaciones'])
+        ->sortBy(fn($n) => $n->data['numreprogramaciones'])
         ->values();
 
     expect($notificaciones)->toHaveCount(2)
@@ -853,10 +853,10 @@ it('queues rescheduling push linked to notification history', function () {
             return $job->idDispositivo === (int) $dispositivo->id
                 && $job->idUsuario === (int) $this->usuarioPaciente->id
                 && $job->tokenHash === $dispositivo->token_hash
-                && $job->datos === [
-                    'tipo' => 'cita_reprogramada',
-                    'notificacion_id' => $notificacion->id,
-                ]
+                && $job->datos['tipo'] === 'cita_reprogramada'
+                && $job->datos['notificacion_id'] === (string) $notificacion->id
+                && $job->datos['titulo'] === $notificacion->data['titulo']
+                && $job->datos['mensaje'] === $notificacion->data['mensaje']
                 && $job->connection === 'database'
                 && $job->queue === 'notificaciones'
                 && $job->afterCommit === false;

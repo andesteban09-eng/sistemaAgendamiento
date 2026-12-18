@@ -53,15 +53,33 @@ class CitaEstadoNotification extends CitaNotification
 
     private function mensaje(): string
     {
+        $fecha = $this->programacion['fecha'];
+        $hora = $this->formatearHora();
+        $sede = $this->programacion['sede'];
+
+        $detalle = "de {$this->servicio} del {$fecha} "
+            . "a las {$hora} en {$sede}";
+
         return match ($this->estado) {
             Cita::ESTADO_CONFIRMADA => $this->esProfesional
-                ? 'Se ha confirmado la llegada de un paciente de tu agenda.'
-                : 'Tu llegada a la cita ha sido confirmada.',
+                ? "Se ha confirmado la llegada del paciente a la cita {$detalle}."
+                : "Tu llegada a la cita {$detalle} ha sido confirmada.",
 
-            Cita::ESTADO_REALIZADA => 'Tu cita ha sido registrada como realizada.',
+            Cita::ESTADO_REALIZADA =>
+            "La atención de tu cita {$detalle} ha sido registrada como realizada.",
 
-            Cita::ESTADO_NO_ASISTIO => 'Tu cita ha sido registrada como no asistida.',
+            Cita::ESTADO_NO_ASISTIO =>
+            "Se ha registrado tu inasistencia a la cita {$detalle}.",
         };
+    }
+
+    private function formatearHora(): string
+    {
+        return str_ireplace(
+            ['AM', 'PM'],
+            ['a. m.', 'p. m.'],
+            $this->programacion['hora']
+        );
     }
 
     public function toDatabase(object $notifiable): array

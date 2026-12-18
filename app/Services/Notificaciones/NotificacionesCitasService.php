@@ -104,6 +104,7 @@ class NotificacionesCitasService
         );
     }
 
+
     public function cancelada(
         Cita $cita,
         User $usuario,
@@ -117,6 +118,8 @@ class NotificacionesCitasService
             fecha: $programacion['fecha'],
             hora: $programacion['hora'],
             sede: $programacion['sede'],
+            servicio: $cita->servicio?->nombre
+                ?? 'Servicio no disponible',
             motivo: $motivo,
             esProfesional: $usuario->rol === 'profesional'
         );
@@ -137,7 +140,7 @@ class NotificacionesCitasService
         ) {
             throw new LogicException(
                 'La cola de notificaciones debe utilizar la misma '
-                    .'conexión de base de datos que la transacción.'
+                    . 'conexión de base de datos que la transacción.'
             );
         }
     }

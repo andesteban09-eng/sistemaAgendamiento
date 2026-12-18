@@ -33,7 +33,11 @@ beforeEach(function () {
         (int) $this->dispositivo->id,
         (int) $this->usuario->id,
         $this->dispositivo->token_hash,
-        ['tipo' => 'prueba']
+        [
+            'tipo' => 'prueba',
+            'titulo' => 'Prueba SIGAC',
+            'mensaje' => 'Este es un mensaje de prueba.',
+        ]
     );
 
     $this->trabajo->withFakeQueueInteractions();
@@ -48,14 +52,13 @@ it('sends a notification to a valid device', function () {
         ->once()
         ->with(
             'fcm-token-de-prueba',
-            'SIGAC',
-            'Tienes una nueva notificación.',
+            'Prueba SIGAC',
+            'Este es un mensaje de prueba.',
             ['tipo' => 'prueba']
         )
         ->andReturn([
             'name' => 'projects/sigac-testing/messages/123',
         ]);
-
     $this->trabajo->handle($this->firebase);
 
     $this->trabajo->assertNotFailed();
@@ -244,7 +247,7 @@ it('handles connection failures without deleting devices', function () {
             'Connection failed'
         ));
 
-    expect(fn () => $this->trabajo->handle($this->firebase))
+    expect(fn() => $this->trabajo->handle($this->firebase))
         ->toThrow(
             RuntimeException::class,
             'No fue posible establecer comunicación con Firebase.'

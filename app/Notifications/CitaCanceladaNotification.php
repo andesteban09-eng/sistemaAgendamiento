@@ -20,6 +20,7 @@ class CitaCanceladaNotification extends CitaNotification
         private readonly string $fecha,
         private readonly string $hora,
         private readonly string $sede,
+        private readonly string $servicio,
         public readonly string $motivo = self::MOTIVO_DISPONIBILIDAD,
         public readonly bool $esProfesional = false
     ) {}
@@ -33,32 +34,55 @@ class CitaCanceladaNotification extends CitaNotification
     {
         return $this->esProfesional
             ? 'Cita cancelada en tu agenda'
-            : 'Notificación de cancelación de cita';
+            : 'Cita cancelada';
     }
 
     private function mensaje(): string
     {
+        $cita = $this->esProfesional
+            ? "la cita de {$this->servicio}"
+            : "tu cita de {$this->servicio}";
+
+        $programacion = "{$this->fecha} a las {$this->hora} "
+            ."en {$this->sede}";
+
         if ($this->esProfesional) {
             return match ($this->motivo) {
-                self::MOTIVO_PACIENTE => 'El paciente ha cancelado una cita de tu agenda.',
+                self::MOTIVO_PACIENTE =>
+                    "El paciente canceló {$cita} del {$programacion} "
+                    .'de tu agenda.',
 
-                self::MOTIVO_SEDE => 'Una cita de tu agenda ha sido cancelada por la desactivación de la sede.',
+                self::MOTIVO_SEDE =>
+                    "{$this->servicio} del {$programacion} fue cancelado "
+                    .'debido a la desactivación de la sede.',
 
-                self::MOTIVO_PROFESIONAL => 'Una cita de tu agenda ha sido cancelada por cambios en tu disponibilidad.',
+                self::MOTIVO_PROFESIONAL =>
+                    "{$this->servicio} del {$programacion} fue cancelado "
+                    .'debido a cambios en tu disponibilidad.',
 
-                default => 'Una cita de tu agenda ha sido cancelada.',
+                default =>
+                    ucfirst($cita)." del {$programacion} "
+                    .'ha sido cancelada de tu agenda.',
             };
         }
 
         return match ($this->motivo) {
-            self::MOTIVO_PACIENTE => 'Tu cita ha sido cancelada exitosamente.',
+            self::MOTIVO_PACIENTE =>
+                ucfirst($cita)." del {$programacion} "
+                .'ha sido cancelada exitosamente.',
 
-            self::MOTIVO_SEDE => 'Tu cita ha sido cancelada debido a la desactivación de la sede.',
+            self::MOTIVO_SEDE =>
+                ucfirst($cita)." del {$programacion} "
+                .'ha sido cancelada debido a la desactivación de la sede.',
 
-            self::MOTIVO_PROFESIONAL => 'Tu cita ha sido cancelada debido a cambios en la disponibilidad del profesional.',
+            self::MOTIVO_PROFESIONAL =>
+                ucfirst($cita)." del {$programacion} "
+                .'ha sido cancelada debido a cambios en la disponibilidad '
+                .'del profesional.',
 
-            default => 'Te informamos que tu cita ha sido cancelada '
-                .'debido a cambios en la disponibilidad '
+            default =>
+                ucfirst($cita)." del {$programacion} "
+                .'ha sido cancelada debido a cambios en la disponibilidad '
                 .'del servicio.',
         };
     }
@@ -74,6 +98,7 @@ class CitaCanceladaNotification extends CitaNotification
             'fecha' => $this->fecha,
             'hora' => $this->hora,
             'sede' => $this->sede,
+            'servicio' => $this->servicio,
         ];
     }
 
@@ -84,6 +109,7 @@ class CitaCanceladaNotification extends CitaNotification
             ->greeting("Hola, {$this->nombre}:")
             ->line($this->mensaje())
             ->line("Referencia de la cita: {$this->idcita}")
+            ->line("Servicio: {$this->servicio}")
             ->line("Fecha: {$this->fecha}")
             ->line("Hora: {$this->hora}")
             ->line("Sede: {$this->sede}");

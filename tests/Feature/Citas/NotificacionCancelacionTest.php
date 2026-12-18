@@ -122,7 +122,7 @@ function crearDispositivoRecordatorio(
         now()->addDays(7)
     );
 
-    $token = 'fcm-recordatorio-'.$usuario->id;
+    $token = 'fcm-recordatorio-' . $usuario->id;
 
     return $usuario->dispositivos()->create([
         'personal_access_token_id' => $sesion->accessToken->id,
@@ -148,7 +148,7 @@ function crearCitaNotificacion(
 
         'fecha' => $fecha->format('Y-m-d'),
 
-        'horainicio' => '0 '.$fecha->format('H:i:s'),
+        'horainicio' => '0 ' . $fecha->format('H:i:s'),
 
         'consultorio' => '101',
     ], 'idhorariodispo');
@@ -539,7 +539,7 @@ it('rejects a queue using another database connection', function () {
         'queue.connections.database.connection' => 'otra_conexion',
     ]);
 
-    expect(fn () => $this->gestionSedes
+    expect(fn() => $this->gestionSedes
         ->solicitarDesactivacion($this->sede))
         ->toThrow(LogicException::class);
 
@@ -578,12 +578,12 @@ it('sends cancellation information to the correct patient', function () {
                 && $mail->subject
                 === 'SIGAC | Notificación de cancelación de cita'
                 && in_array(
-                    'Fecha: '.$fecha->format('d/m/Y'),
+                    'Fecha: ' . $fecha->format('d/m/Y'),
                     $mail->introLines,
                     true
                 )
                 && in_array(
-                    'Hora: '.$fecha->format('g:i A'),
+                    'Hora: ' . $fecha->format('g:i A'),
                     $mail->introLines,
                     true
                 )
@@ -674,7 +674,7 @@ it('preserves cancellation when notification delivery fails', function () {
         $notificaciones
     );
 
-    expect(fn () => ejecutarJobNotificacion($cita))
+    expect(fn() => ejecutarJobNotificacion($cita))
         ->toThrow(
             RuntimeException::class,
             'No fue posible enviar la notificación de cancelación.'
@@ -1384,7 +1384,7 @@ it('processes both reminder windows for the same appointment version', function 
         $cita->recordatorios()
             ->orderBy('anticipacion')
             ->pluck('anticipacion')
-            ->map(fn ($valor) => (int) $valor)
+            ->map(fn($valor) => (int) $valor)
             ->all()
     )->toBe([120, 1440]);
 });
@@ -1425,7 +1425,7 @@ it('allows a new reminder after the appointment version changes', function () {
         $cita->recordatorios()
             ->orderBy('version')
             ->pluck('version')
-            ->map(fn ($valor) => (int) $valor)
+            ->map(fn($valor) => (int) $valor)
             ->all()
     )->toBe([0, 1]);
 });
@@ -1592,6 +1592,8 @@ it('sends a push notification for a valid appointment reminder', function () {
 
     $datos = [
         'tipo' => 'cita_recordatorio',
+        'titulo' => 'Recordatorio de cita',
+        'mensaje' => 'Tienes una cita médica próxima.',
         'notificacion_id' => (string) $notificacion->id,
     ];
 
@@ -1612,9 +1614,12 @@ it('sends a push notification for a valid appointment reminder', function () {
         ->once()
         ->with(
             $dispositivo->fcm_token,
-            'SIGAC',
-            'Tienes una nueva notificación.',
-            $datos
+            'Recordatorio de cita',
+            'Tienes una cita médica próxima.',
+            [
+                'tipo' => 'cita_recordatorio',
+                'notificacion_id' => (string) $notificacion->id,
+            ]
         )
         ->andReturn([
             'name' => 'projects/sigac-testing/messages/123',
@@ -1692,22 +1697,34 @@ it('discards obsolete appointment reminder push notifications', function (
     )->toBe(1);
 })->with([
     'cancelled' => [
-        Cita::ESTADO_CANCELADA, 0, 0,
+        Cita::ESTADO_CANCELADA,
+        0,
+        0,
     ],
     'rescheduled' => [
-        Cita::ESTADO_PENDIENTE, 1, 0,
+        Cita::ESTADO_PENDIENTE,
+        1,
+        0,
     ],
     'confirmed' => [
-        Cita::ESTADO_CONFIRMADA, 0, 0,
+        Cita::ESTADO_CONFIRMADA,
+        0,
+        0,
     ],
     'completed' => [
-        Cita::ESTADO_REALIZADA, 0, 0,
+        Cita::ESTADO_REALIZADA,
+        0,
+        0,
     ],
     'expired' => [
-        Cita::ESTADO_PENDIENTE, 0, 24,
+        Cita::ESTADO_PENDIENTE,
+        0,
+        24,
     ],
     'reminder window changed' => [
-        Cita::ESTADO_PENDIENTE, 0, 22,
+        Cita::ESTADO_PENDIENTE,
+        0,
+        22,
     ],
 ]);
 

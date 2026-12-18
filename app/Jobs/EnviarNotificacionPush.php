@@ -47,6 +47,7 @@ class EnviarNotificacionPush implements ShouldBeEncrypted, ShouldQueue
         if (! $dispositivo) {
             return;
         }
+
         if (
             ($this->datos['tipo'] ?? null) === 'cita_recordatorio'
             && ! $this->recordatorioVigente()
@@ -54,12 +55,31 @@ class EnviarNotificacionPush implements ShouldBeEncrypted, ShouldQueue
             return;
         }
 
+        $titulo = $this->datos['titulo'] ?? null;
+        $mensaje = $this->datos['mensaje'] ?? null;
+
+        if (
+            ! is_string($titulo)
+            || $titulo === ''
+            || ! is_string($mensaje)
+            || $mensaje === ''
+        ) {
+            throw new RuntimeException(
+                'La notificación push no contiene un título y mensaje válidos.'
+            );
+        }
+
+        $datosFcm = array_diff_key(
+            $this->datos,
+            array_flip(['titulo', 'mensaje'])
+        );
+
         try {
             $firebase->enviar(
                 $dispositivo->fcm_token,
-                'SIGAC',
-                'Tienes una nueva notificación.',
-                $this->datos
+                $titulo,
+                $mensaje,
+                $datosFcm
             );
         } catch (FirebaseMessagingException $exception) {
             if ($exception->tokenNoRegistrado()) {
